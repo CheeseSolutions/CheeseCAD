@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Copies a CMake-built native shim (native/build/lib/lib<name>.so) next to the
+    assembly, and on to everything that references it.
+    Usage in a .csproj: <CheeseNativeLibrary Include="cheese_occt" />
+  -->
+  <Target Name="CheeseAddNativeLibraries" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_CheeseNativeFile Include="@(CheeseNativeLibrary->'$(CheeseNativeDir)lib%(Identity).so')" />
+      <None Include="@(_CheeseNativeFile)" Condition="Exists('%(Identity)')"
+            Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+    <Warning Condition="!Exists('%(_CheeseNativeFile.Identity)')"
+             Text="Native library %(_CheeseNativeFile.Identity) not found. Build it first: cmake -S native -B native/build &amp;&amp; cmake --build native/build" />
+  </Target>
+</Project>

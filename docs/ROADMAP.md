@@ -1,0 +1,90 @@
+# CheeseCAD roadmap
+
+Goal of this roadmap: a testable, usable CAD for simple solid work (v0.1), which we
+then iterate on. Each milestone ends with a concrete "done when" scenario plus
+automated tests.
+
+## M0 — Foundations and risk spikes ✅ (2026-12-03; CI workflow written, not yet run)
+
+Prove the three risky integrations end to end.
+
+- Repo skeleton, solution, shared build settings, CI, architecture docs and ADRs.
+- CMake builds both native shims; managed code loads them.
+- Spike 1 (kernel): from C#, box minus cylinder, fillet edges, check volume,
+  export STEP and STL.
+- Spike 2 (solver): from C#, PlaneGCS solves a constrained rectangle.
+- Spike 3 (viewport): Avalonia window on Wayland with a GL viewport rendering an
+  OCCT-tessellated shape, orbit camera.
+
+**Done when:** all three run on Fedora and in CI.
+
+## M1 — Headless parametric core and API v0
+
+- Document, components, parameters/expressions with units, timeline, cached
+  regeneration, command/undo stack, JSON save/load.
+- Features: sketch (fixed geometry for now), extrude (new/join/cut/intersect;
+  distance/symmetric/through all), revolve, fillet, chamfer, shell, boolean,
+  offset construction plane.
+- Region detection: sketch curves to closed faces with holes.
+- `CheeseCAD.Api` v0 and `CheeseCAD.Cli` (`cheese run enclosure.csx -o out.stl`).
+
+**Done when:** a parametric PCB enclosure (base and lid, screw bosses, cutouts) is
+written as a C# script in an IDE with autocomplete and exported to STEP/STL/3MF
+files that slice correctly.
+
+## M2 — Constraint sketcher core (headless)
+
+- Constraints: coincident, horizontal/vertical, parallel, perpendicular, tangent,
+  equal, midpoint, symmetric, point-on-curve, fix, distance/dx/dy,
+  radius/diameter, angle. Construction geometry.
+- Degrees-of-freedom count; over-constrained/conflicting constraint reporting;
+  drag-solve API.
+- Dimensions bound to parameters; stable sketch entity ids feed topological naming.
+
+## M3 — Viewer application shell
+
+- Docked panels: viewport, browser tree, timeline strip, properties, parameters.
+- Renderer: shaded, edges, silhouettes, per-body GPU buffers, background
+  re-tessellation, view cube and standard views, Fusion-like mouse scheme
+  (configurable).
+- GPU ID-buffer picking for faces/edges/vertices with hover highlight and
+  selection filters.
+- Open/save `.cheese`; auto-reload when an external script changes (live code-CAD
+  loop).
+
+## M4 — Interactive sketcher
+
+- Sketch on origin planes or planar faces. Tools: line/polyline, rectangle,
+  circle, arcs, tangent arc, fillet, trim/extend, offset, mirror, construction
+  toggle, project edge.
+- Constraint tools, auto-constraints while drawing, inline dimension entry
+  (value or parameter expression), live drag with the solver.
+- **Overlapping selection done right:** ranked picking (vertices > edges >
+  regions), Tab/scroll to cycle candidates under the cursor, long-press
+  disambiguation list with hover preview, box/lasso selection.
+- Colour status for under/fully/over-constrained geometry.
+
+## M5 — Interactive features and timeline editing
+
+- Feature dialogs with live preview and on-canvas drag handles: extrude, revolve,
+  fillet, chamfer, shell, hole (simple/counterbore/countersink, M-size presets),
+  boolean, offset plane, linear/circular pattern, mirror.
+- Timeline: roll-back marker, edit past features, suppress, reorder, error badges,
+  reference repair UI.
+- Measure tool (distance, angle, area, bounding box).
+
+## M6 — v0.1: usable for simple solid work
+
+- STEP import; STL/3MF export dialog (tolerance, per body) with print-friendly
+  defaults.
+- In-app script editor with Roslyn completion and diagnostics; script feature in
+  the timeline.
+- Autosave/crash recovery, settings, shortcuts, Flatpak/AppImage build.
+- Dogfooding: re-model real Fusion parts, including one that needed workarounds.
+
+## After v0.1 (unplanned backlog)
+
+Assembly workspace (components, joints, motion), Manufacture workspace (print
+setup, CAM toolpaths), sweep/loft, sketch splines, configurations/variants, sheet
+metal, 2D drawings, Windows/macOS builds, Vulkan renderer, plugin system, section
+views, appearances/rendering.

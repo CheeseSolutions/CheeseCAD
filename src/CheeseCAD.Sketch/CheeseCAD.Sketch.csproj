@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CheeseCAD.Sketch</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <CheeseNativeLibrary Include="cheese_gcs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../native/NativeLibraries.targets" />
+</Project>

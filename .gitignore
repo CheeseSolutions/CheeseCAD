@@ -1,0 +1,11 @@
+bin/
+obj/
+artifacts/
+native/build/
+*.user
+.vs/
+.idea/
+.vscode/
+*.swp
+TestResults/
+out/

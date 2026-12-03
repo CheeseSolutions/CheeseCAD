@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>CheeseCAD.App</RootNamespace>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Wayland" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CheeseCAD.Kernel/CheeseCAD.Kernel.csproj" />
+    <ProjectReference Include="../CheeseCAD.Rendering/CheeseCAD.Rendering.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Where CMake puts the native shims (libcheese_occt.so, libcheese_gcs.so). -->
+    <CheeseNativeDir>$(MSBuildThisFileDirectory)native/build/lib/</CheeseNativeDir>
+  </PropertyGroup>
+</Project>
