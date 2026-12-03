@@ -107,6 +107,18 @@ internal static partial class OcctNative
     [LibraryImport(Library, EntryPoint = "cc_shape_solids")]
     public static partial int ShapeSolids(ShapeHandle shape, out ListHandle list);
 
+    [LibraryImport(Library, EntryPoint = "cc_mirror")]
+    public static partial int Mirror(ShapeHandle shape, double ox, double oy, double oz, double nx, double ny, double nz, out ShapeHandle result);
+
+    [LibraryImport(Library, EntryPoint = "cc_make_cone")]
+    public static partial int MakeCone(double x, double y, double z, double nx, double ny, double nz, double r1, double r2, double height, out ShapeHandle shape);
+
+    [LibraryImport(Library, EntryPoint = "cc_sub_shape")]
+    public static partial int SubShape(ShapeHandle shape, int kind, int index, out ShapeHandle result);
+
+    [LibraryImport(Library, EntryPoint = "cc_distance")]
+    public static unsafe partial int Distance(ShapeHandle a, ShapeHandle b, out double distance, double* pa, double* pb);
+
     [LibraryImport(Library, EntryPoint = "cc_transform")]
     public static unsafe partial int Transform(ShapeHandle shape, double* matrix, out ShapeHandle result);
 

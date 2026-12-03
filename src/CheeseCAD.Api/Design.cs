@@ -129,6 +129,51 @@ public sealed class Design
     public FeatureRef Combine(Body target, Operation operation, params Body[] tools) =>
         new(Root.Add(new CombineFeature { Target = target.Id, Tools = [.. tools.Select(t => t.Id)], Operation = operation.ToModel() }));
 
+    /// <summary>
+    /// Drills holes at the sketch's points (all of them, or <paramref name="points"/>), into
+    /// the material. <paramref name="preset"/> names a <see cref="HolePresets"/> entry,
+    /// e.g. "M3 clearance", "M3 socket head counterbore", "M3 heat-set insert".
+    /// </summary>
+    public FeatureRef Hole(Sketch sketch, string preset, Expr? depth = null, bool throughAll = false,
+        IEnumerable<SketchPointRef>? points = null, bool flip = false)
+    {
+        var hole = new HoleFeature
+        {
+            SketchId = sketch.Id,
+            Points = points is null ? [] : [.. points.Select(p => p.Reference)],
+            Flip = flip,
+            Extent = throughAll ? ExtentKind.ThroughAll : ExtentKind.Distance,
+        };
+        var match = HolePresets.All.FirstOrDefault(p => string.Equals(p.Name, preset, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"Unknown hole preset '{preset}'. Known: {string.Join(", ", HolePresets.All.Select(p => p.Name))}.", nameof(preset));
+        HolePresets.Apply(hole, match);
+        if (depth is { } d)
+        {
+            hole.Depth = d;
+        }
+        return new(Root.Add(hole));
+    }
+
+    /// <summary>Repeats bodies <paramref name="count"/> times (original included), <paramref name="spacing"/> apart along <paramref name="direction"/>.</summary>
+    public FeatureRef LinearPattern(Axis direction, Expr count, Expr spacing, bool join = true, params Body[] bodies) =>
+        new(Root.Add(new PatternFeature { Bodies = [.. bodies.Select(b => b.Id)], Axis = direction.Reference, Count = count, Spacing = spacing, Join = join }));
+
+    /// <summary>Repeats bodies around an axis: <paramref name="count"/> instances over <paramref name="angle"/> (default: evenly around a full turn).</summary>
+    public FeatureRef CircularPattern(Axis axis, Expr count, Expr? angle = null, bool join = true, params Body[] bodies) =>
+        new(Root.Add(new PatternFeature
+        {
+            Bodies = [.. bodies.Select(b => b.Id)],
+            Kind = PatternKind.Circular,
+            Axis = axis.Reference,
+            Count = count,
+            Angle = angle ?? "360 deg",
+            Join = join,
+        }));
+
+    /// <summary>Mirrors bodies across a plane, joined to the original unless <paramref name="join"/> is false.</summary>
+    public FeatureRef Mirror(Plane plane, bool join = true, params Body[] bodies) =>
+        new(Root.Add(new MirrorFeature { Bodies = [.. bodies.Select(b => b.Id)], Plane = plane.Reference, Join = join }));
+
     // ---------------------------------------------------------------- results
 
     /// <summary>

@@ -206,4 +206,24 @@ public sealed class DesignTests
 
         Assert.Throws<ArgumentException>(() => d.Sketch(Plane.XY, s => s.Horizontal(first!)));
     }
+
+    [Fact]
+    public void Holes_patterns_and_mirror_from_scripts()
+    {
+        var d = new Design();
+        var plate = d.Extrude(d.Sketch(Plane.XY, s => s.Rectangle(0, 0, 40, 30)), 5);
+        var top = d.Sketch(plate.EndFaces, s =>
+        {
+            s.Point(10, 10);
+            s.Point(30, 10);
+        });
+        d.Hole(top, "M3 heat-set insert");
+        d.LinearPattern(Axis.Y, 2, 40, true, plate.Body);
+        d.Mirror(Plane.YZ, true, plate.Body);
+
+        var body = d.Build().Bodies.Single();
+        var insert = Math.PI * 2 * 2 * 5; // 6 mm deep insert hole, clipped by the 5 mm plate
+        Assert.Equal(4 * (40 * 30 * 5 - 2 * insert), body.Volume, 1e-3);
+        Assert.Throws<ArgumentException>(() => d.Hole(top, "M7 nonsense"));
+    }
 }

@@ -58,7 +58,7 @@ public sealed class Document
 
     /// <summary>Regenerates the root component, reusing cached feature results where nothing changed.</summary>
     public RegenResult Regenerate(IReadOnlyDictionary<string, Expr>? parameterOverrides = null) =>
-        _regenerator.Run(Root, EvaluateParameters(parameterOverrides));
+        _regenerator.Run(Root, EvaluateParameters(parameterOverrides), Root.ActiveCount);
 
     /// <summary>
     /// Captures the document as it is now and returns a regeneration of that snapshot,
@@ -70,7 +70,7 @@ public sealed class Document
         var options = DocumentJson.Options;
         var root = JsonSerializer.Deserialize<Component>(JsonSerializer.SerializeToNode(Root, options), options) ?? new Component();
         var parameters = EvaluateParameters();
-        return () => _regenerator.Run(root, parameters);
+        return () => _regenerator.Run(root, parameters, root.ActiveCount);
     }
 
     // ---------------------------------------------------------------- undo
@@ -89,6 +89,31 @@ public sealed class Document
             throw;
         }
         _undo.Push((name, before));
+        _redo.Clear();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The document as it is now, for <see cref="Revert"/> or <see cref="CommitSince"/>.</summary>
+    public string Snapshot() => ToJson();
+
+    /// <summary>Goes back to a snapshot without an undo step (e.g. a cancelled dialog).</summary>
+    public void Revert(string snapshot)
+    {
+        Restore(snapshot);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Records everything changed since <paramref name="snapshot"/> as one undoable step
+    /// (e.g. a feature dialog whose edits were applied live).
+    /// </summary>
+    public void CommitSince(string name, string snapshot)
+    {
+        if (snapshot == ToJson())
+        {
+            return;
+        }
+        _undo.Push((name, snapshot));
         _redo.Clear();
         Changed?.Invoke();
     }

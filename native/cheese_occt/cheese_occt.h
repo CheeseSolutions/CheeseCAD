@@ -104,6 +104,15 @@ CC_API int32_t cc_make_arc(const double* center, const double* normal, const dou
 CC_API int32_t cc_make_compound(const cc_shape* const* shapes, int32_t count, cc_shape** out);
 // The solids of a shape, in TopExp order.
 CC_API int32_t cc_shape_solids(const cc_shape* shape, cc_list** out);
+// Mirror image across the plane through (ox, oy, oz) with normal (nx, ny, nz).
+CC_API int32_t cc_mirror(const cc_shape* shape, double ox, double oy, double oz, double nx, double ny, double nz, cc_shape** out);
+// Cone frustum: base centre (x, y, z), axis (nx, ny, nz), radius r1 at the base, r2 at height h.
+CC_API int32_t cc_make_cone(double x, double y, double z, double nx, double ny, double nz, double r1, double r2,
+                            double height, cc_shape** out);
+// The index-th sub-shape of a kind (TopExp map order, as in the *_info functions).
+CC_API int32_t cc_sub_shape(const cc_shape* shape, int32_t kind, int32_t index, cc_shape** out);
+// Minimum distance between two shapes, with the closest points (xyz each).
+CC_API int32_t cc_distance(const cc_shape* a, const cc_shape* b, double* distance, double* pa, double* pb);
 // Applies an affine transform; `matrix` is 3x4 row-major (rotation | translation).
 CC_API int32_t cc_transform(const cc_shape* shape, const double* matrix, cc_shape** out);
 

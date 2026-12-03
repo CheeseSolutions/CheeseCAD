@@ -24,6 +24,9 @@ public static class FeatureRegistry
         Register<ShellFeature>("cheese.shell");
         Register<CombineFeature>("cheese.combine");
         Register<OffsetPlaneFeature>("cheese.offsetPlane");
+        Register<HoleFeature>("cheese.hole");
+        Register<PatternFeature>("cheese.pattern");
+        Register<MirrorFeature>("cheese.mirror");
     }
 
     public static void Register<T>(string typeId) where T : Feature

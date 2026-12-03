@@ -34,7 +34,27 @@ public sealed class Shape : IDisposable
     public static Shape Cylinder(Vec3 baseCenter, Vec3 axis, double radius, double height) =>
         From(OcctNative.MakeCylinder(baseCenter.X, baseCenter.Y, baseCenter.Z, axis.X, axis.Y, axis.Z, radius, height, out var h), h);
 
+    /// <summary>A cone frustum: radius <paramref name="baseRadius"/> at <paramref name="baseCenter"/>, <paramref name="topRadius"/> at <paramref name="height"/> along <paramref name="axis"/>.</summary>
+    public static Shape Cone(Vec3 baseCenter, Vec3 axis, double baseRadius, double topRadius, double height) =>
+        From(OcctNative.MakeCone(baseCenter.X, baseCenter.Y, baseCenter.Z, axis.X, axis.Y, axis.Z, baseRadius, topRadius, height, out var h), h);
+
     // ---------------------------------------------------------------- operations
+
+    /// <summary>The mirror image across a plane (through <paramref name="origin"/>, with <paramref name="normal"/>).</summary>
+    public Shape Mirrored(Vec3 origin, Vec3 normal) =>
+        From(OcctNative.Mirror(_handle, origin.X, origin.Y, origin.Z, normal.X, normal.Y, normal.Z, out var h), h);
+
+    /// <summary>One face, edge or vertex of this shape as a shape of its own (index as in <see cref="Faces"/>/<see cref="Edges"/>/<see cref="Vertices"/>).</summary>
+    public Shape SubShape(TopologyKind kind, int index) => From(OcctNative.SubShape(_handle, (int)kind, index, out var h), h);
+
+    /// <summary>The minimum distance to another shape, with the closest point on each.</summary>
+    public unsafe (double Distance, Vec3 OnThis, Vec3 OnOther) DistanceTo(Shape other)
+    {
+        var a = stackalloc double[3];
+        var b = stackalloc double[3];
+        OcctNative.Check(OcctNative.Distance(_handle, other._handle, out var distance, a, b));
+        return (distance, new Vec3(a[0], a[1], a[2]), new Vec3(b[0], b[1], b[2]));
+    }
 
     public Shape Fuse(Shape other) => Boolean(BooleanOp.Fuse, other).Shape;
 

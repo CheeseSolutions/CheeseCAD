@@ -10,6 +10,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -295,3 +296,51 @@ int32_t cc_edge_sources(const cc_shape* shape, const cc_shape* const* edges, int
 }
 
 }  // extern "C"
+
+int32_t cc_mirror(const cc_shape* shape, double ox, double oy, double oz, double nx, double ny, double nz, cc_shape** out)
+{
+    CC_REQUIRE(shape && out);
+    return guarded([&]() -> int32_t {
+        gp_Trsf trsf;
+        trsf.SetMirror(gp_Ax2(gp_Pnt(ox, oy, oz), gp_Dir(nx, ny, nz)));
+        return output(BRepBuilderAPI_Transform(shape->shape, trsf, Standard_True).Shape(), out);
+    });
+}
+
+int32_t cc_make_cone(double x, double y, double z, double nx, double ny, double nz, double r1, double r2, double height,
+                     cc_shape** out)
+{
+    CC_REQUIRE(out);
+    CC_REQUIRE(r1 >= 0 && r2 >= 0 && (r1 > 0 || r2 > 0) && height > 0);
+    return guarded([&]() -> int32_t {
+        return output(BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(x, y, z), gp_Dir(nx, ny, nz)), r1, r2, height).Shape(), out);
+    });
+}
+
+int32_t cc_sub_shape(const cc_shape* shape, int32_t kind, int32_t index, cc_shape** out)
+{
+    CC_REQUIRE(shape && out);
+    return guarded([&]() -> int32_t {
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(shape->shape, toTopAbs(kind), map);
+        CC_REQUIRE(index >= 0 && index < map.Extent());
+        return output(map(index + 1), out);
+    });
+}
+
+int32_t cc_distance(const cc_shape* a, const cc_shape* b, double* distance, double* pa, double* pb)
+{
+    CC_REQUIRE(a && b && distance && pa && pb);
+    return guarded([&]() -> int32_t {
+        BRepExtrema_DistShapeShape extrema(a->shape, b->shape);
+        if (!extrema.IsDone() || extrema.NbSolution() < 1) {
+            throw Standard_Failure("distance computation failed");
+        }
+        *distance = extrema.Value();
+        const gp_Pnt p = extrema.PointOnShape1(1);
+        const gp_Pnt q = extrema.PointOnShape2(1);
+        pa[0] = p.X(); pa[1] = p.Y(); pa[2] = p.Z();
+        pb[0] = q.X(); pb[1] = q.Y(); pb[2] = q.Z();
+        return CC_OK;
+    });
+}
