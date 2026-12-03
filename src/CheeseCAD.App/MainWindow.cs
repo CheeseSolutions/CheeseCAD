@@ -437,13 +437,19 @@ public sealed class MainWindow : Window
                 EnterSketch(sketch.Id);
             }
         }
-        // Entries are "x,y" clicks or "key:L" key presses (sent to the active tool).
+        // Entries are "x,y" clicks or key presses such as "key:L" or "ctrl:A" (sent to the active tool).
         var steps = clicks.Split(';', StringSplitOptions.RemoveEmptyEntries);
         var delay = 1500;
         foreach (var (step, i) in steps.Select((p, i) => (p, i)))
         {
-            Action action = step.StartsWith("key:", StringComparison.Ordinal)
-                ? () => _viewport.Tool?.KeyDown(Enum.Parse<Key>(step[4..]), KeyModifiers.None)
+            var keyStep = step.Split(':') is [var mod, var key] ? (mod switch
+            {
+                "ctrl" => KeyModifiers.Control,
+                "shift" => KeyModifiers.Shift,
+                _ => KeyModifiers.None,
+            }, Enum.Parse<Key>(key)) : ((KeyModifiers, Key)?)null;
+            Action action = keyStep is { } k
+                ? () => _viewport.Tool?.KeyDown(k.Item2, k.Item1)
                 : () =>
                 {
                     var p = step.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();

@@ -75,7 +75,7 @@ splitters instead of Dock.Avalonia (real docking when there are more panels to
 arrange), the mouse scheme isn't configurable yet, and the selection is cleared on
 rebuilds that change topology (re-resolving it by face names comes with M5).
 
-## M4 — Interactive sketcher
+## M4 — Interactive sketcher ✅ (2026-12-03)
 
 - Sketch on origin planes or planar faces. Tools: line/polyline, rectangle,
   circle, arcs, tangent arc, fillet, trim/extend, offset, mirror, construction
@@ -93,8 +93,13 @@ inferred coincident/point-on/horizontal/vertical; constraint toolbar; inline
 dimensions with expressions; pinned live drag; ranked picking with Tab cycling;
 window/crossing box select; free/fixed colouring; over-constraining and
 collapsing changes refused. The editor (`SketchEditor`) is UI-independent and
-unit-tested. Still to do: 3-point and tangent arcs, sketch fillet, trim/extend,
-offset, mirror, project edge, disambiguation list, lasso.
+unit-tested. Then: 3-point and tangent arcs, fillet (with radius dimension),
+trim (shorten/split/circle to arc/delete) and extend, offset of chains driven by
+one parameter, mirror with symmetric constraints, project of model edges and
+vertices (fixed, not associative yet), long-press disambiguation list, lasso.
+
+Deferred to a UX pass: Esc behaviour, command-first constraint tools (pick the
+constraint, then the items), icons, glyph clutter.
 
 ## M5 — Interactive features and timeline editing
 

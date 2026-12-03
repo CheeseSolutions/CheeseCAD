@@ -99,6 +99,31 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         }
     }
 
+    private (Point At, Action<PickId?> Done)? _toolPick;
+
+    /// <summary>Picks the model at a point (also while a tool is active); the answer comes on the UI thread.</summary>
+    public void PickAt(Point at, Action<PickId?> done)
+    {
+        _toolPick = (at, done);
+        RequestNextFrameRendering();
+    }
+
+    /// <summary>Pre-highlights the model under a point (also while a tool is active); null clears.</summary>
+    public void HoverAt(Point? at)
+    {
+        if (at is { } p)
+        {
+            _hoverRequest = p;
+        }
+        else if (_hover is not null)
+        {
+            _hover = null;
+            _highlights = _highlights with { Hover = null };
+            HoverChanged?.Invoke(null);
+        }
+        RequestNextFrameRendering();
+    }
+
     /// <summary>The ray through a viewport point.</summary>
     public (Vector3 Origin, Vector3 Direction) RayAt(Point p)
     {
@@ -394,6 +419,12 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
                 _highlights = _highlights with { Hover = hit };
                 Dispatcher.UIThread.Post(() => HoverChanged?.Invoke(hit));
             }
+        }
+        if (_toolPick is { } toolPick)
+        {
+            _toolPick = null;
+            var hit = Pick(toolPick.At, width, height, scaling);
+            Dispatcher.UIThread.Post(() => toolPick.Done(hit));
         }
         if (_clickRequest is { } click)
         {

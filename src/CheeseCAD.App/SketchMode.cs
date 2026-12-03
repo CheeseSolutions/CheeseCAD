@@ -5,10 +5,12 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Model.Sketching.Editing;
+using CheeseCAD.Rendering;
 
 namespace CheeseCAD.App;
 
@@ -30,7 +32,13 @@ public sealed class SketchMode : IViewportTool, IDisposable
     private readonly TextBlock _status = new() { FontSize = 12, Margin = new Thickness(4, 4, 4, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 900 };
     private readonly Dictionary<SketchTool, Button> _toolButtons = [];
     private TextBox? _dimensionBox;
+    private Border? _pickList;
+    private IDisposable? _longPress;
+    private Point _pressAt;
     private Point _pointer;
+    private bool _projecting;
+    private Button? _lassoButton;
+    private Button? _projectButton;
 
     public SketchMode(DesignSession session, string sketchId, Plane3 plane, Viewport viewport, SketchOverlay overlay, Canvas inputLayer, Action finish)
     {
@@ -42,6 +50,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
         Plane = plane;
         Editor = new SketchEditor(session.Document, sketchId, commit: (name, change) => session.Edit(name, _ => change()));
         Editor.Changed += OnEditorChanged;
+        Editor.EditDimensionRequested += EditDimension;
         session.Document.Changed += OnDocumentChanged;
         Toolbar = BuildToolbar();
         OnEditorChanged();
@@ -91,6 +100,15 @@ public sealed class SketchMode : IViewportTool, IDisposable
     public void PointerMoved(Point position, KeyModifiers modifiers)
     {
         _pointer = position;
+        if (_longPress is not null && Math.Abs(position.X - _pressAt.X) + Math.Abs(position.Y - _pressAt.Y) > 4)
+        {
+            CancelLongPress();
+        }
+        if (_projecting)
+        {
+            _viewport.HoverAt(position);
+            return;
+        }
         if (ToSketch(position) is { } p)
         {
             Editor.PointerMoved(p, PixelAt(position));
@@ -100,7 +118,14 @@ public sealed class SketchMode : IViewportTool, IDisposable
     public void PointerPressed(Point position, KeyModifiers modifiers, int clickCount)
     {
         _pointer = position;
+        _pressAt = position;
         CloseDimensionBox();
+        ClosePickList();
+        if (_projecting)
+        {
+            _viewport.PickAt(position, ProjectPicked);
+            return;
+        }
         if (clickCount == 2 && Editor.Tool == SketchTool.Select && Editor.Hovered is { Kind: SketchItemKind.Constraint } item
             && Editor.Feature.Constraints.FirstOrDefault(c => c.Id == item.Ref) is SketchDimension)
         {
@@ -111,10 +136,31 @@ public sealed class SketchMode : IViewportTool, IDisposable
         {
             Editor.PointerPressed(p, PixelAt(position), Additive(modifiers));
         }
+        // Holding still over several overlapping items opens a list to pick from.
+        if (Editor.Tool == SketchTool.Select && Editor.Candidates.Count > 1)
+        {
+            _longPress = DispatcherTimer.RunOnce(() =>
+            {
+                _longPress = null;
+                Editor.AbortPress();
+                ShowPickList(position, Additive(modifiers));
+            }, TimeSpan.FromMilliseconds(500));
+        }
+    }
+
+    private void CancelLongPress()
+    {
+        _longPress?.Dispose();
+        _longPress = null;
     }
 
     public void PointerReleased(Point position, KeyModifiers modifiers)
     {
+        CancelLongPress();
+        if (_projecting)
+        {
+            return;
+        }
         if (ToSketch(position) is { } p)
         {
             Editor.PointerReleased(p, PixelAt(position), Additive(modifiers));
@@ -128,6 +174,12 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var plain = modifiers == KeyModifiers.None;
         switch (key)
         {
+            case Key.Escape when _pickList is not null:
+                ClosePickList();
+                return true;
+            case Key.Escape when _projecting:
+                SetProjecting(false);
+                return true;
             case Key.Escape:
                 Editor.Cancel();
                 return true;
@@ -157,6 +209,24 @@ public sealed class SketchMode : IViewportTool, IDisposable
                 return true;
             case Key.A when plain:
                 Editor.Tool = SketchTool.Arc;
+                return true;
+            case Key.A when modifiers == KeyModifiers.Shift:
+                Editor.Tool = SketchTool.ThreePointArc;
+                return true;
+            case Key.F when modifiers == KeyModifiers.Shift:
+                Editor.Tool = SketchTool.Fillet;
+                return true;
+            case Key.T when plain:
+                Editor.Tool = SketchTool.Trim;
+                return true;
+            case Key.E when plain:
+                Editor.Tool = SketchTool.Extend;
+                return true;
+            case Key.O when plain:
+                Offset();
+                return true;
+            case Key.M when plain:
+                Editor.Mirror();
                 return true;
             case Key.P when plain:
                 Editor.Tool = SketchTool.Point;
@@ -193,22 +263,37 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var pixel = PixelAt(new Point(_viewport.Bounds.Width / 2, _viewport.Bounds.Height / 2));
         var anchor = Editor.Annotations(pixel).FirstOrDefault(a => a.Item.Ref == constraintId)?.Anchor;
         var at = anchor is { } a ? ToScreen(a) ?? _pointer : _pointer;
+        OpenValueBox(at, dimension.Value.Text, text => Editor.SetDimension(constraintId, text));
+    }
+
+    private void Offset()
+    {
+        // Starts at 2 mm (a typical printed wall); the box then edits the new parameter.
+        if (Editor.Offset(2) is { } parameter)
+        {
+            OpenValueBox(_pointer, "2 mm", text => Editor.SetParameter(parameter, text), $"{parameter} (negative: other side)");
+        }
+    }
+
+    private void OpenValueBox(Point at, string initial, Func<string, bool> apply, string? label = null)
+    {
+        CloseDimensionBox();
         var box = new TextBox
         {
-            Text = dimension.Value.Text,
+            Text = initial,
             Width = 150,
             FontSize = 13,
-            PlaceholderText = "value or expression",
+            PlaceholderText = label ?? "value or expression",
             Background = new SolidColorBrush(Color.FromRgb(24, 26, 30)),
         };
-        ToolTip.SetTip(box, "Enter applies · Esc closes · use parameters, e.g. wall * 2");
+        ToolTip.SetTip(box, (label is null ? "" : label + "\n") + "Enter applies · Esc closes · use parameters, e.g. wall * 2");
         Canvas.SetLeft(box, at.X - 75);
         Canvas.SetTop(box, at.Y - 14);
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
-                if (Editor.SetDimension(constraintId, box.Text ?? ""))
+                if (apply(box.Text ?? ""))
                 {
                     CloseDimensionBox();
                 }
@@ -240,6 +325,132 @@ public sealed class SketchMode : IViewportTool, IDisposable
             {
                 _viewport.Focus();
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- pick list
+
+    private string Describe(SketchItem item) => item.Kind switch
+    {
+        SketchItemKind.Point => item.Ref == "origin" ? "Origin" : $"Point {item.Ref}",
+        SketchItemKind.Curve when item.Ref is "x-axis" or "y-axis" => item.Ref == "x-axis" ? "X axis" : "Y axis",
+        SketchItemKind.Curve => $"{Editor.Solution.Curves.GetValueOrDefault(item.Ref)?.GetType().Name.Replace("Curve", "") ?? "Curve"} {item.Ref}",
+        _ => Editor.Feature.Constraints.FirstOrDefault(c => c.Id == item.Ref) is { } c
+            ? $"{c.GetType().Name.Replace("Constraint", "").Replace("Dimension", " dimension")} {c.Id}"
+            : item.Ref,
+    };
+
+    /// <summary>Lists the items under the cursor; hovering one previews it, clicking selects it.</summary>
+    private void ShowPickList(Point at, bool additive)
+    {
+        ClosePickList();
+        var items = Editor.Candidates.ToList();
+        var list = new StackPanel();
+        foreach (var (item, index) in items.Select((x, i) => (x, i)))
+        {
+            var button = new Button
+            {
+                Content = Describe(item),
+                FontSize = 12,
+                Padding = new Thickness(8, 3),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Background = Brushes.Transparent,
+                Focusable = false,
+            };
+            button.PointerEntered += (_, _) => Editor.SetCandidate(index);
+            button.Click += (_, _) =>
+            {
+                ClosePickList();
+                Editor.SelectCandidate(item, additive);
+                _viewport.Focus();
+            };
+            list.Children.Add(button);
+        }
+        _pickList = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(240, 30, 32, 36)),
+            BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(2),
+            Child = list,
+        };
+        Canvas.SetLeft(_pickList, at.X + 12);
+        Canvas.SetTop(_pickList, at.Y + 12);
+        _inputLayer.Children.Add(_pickList);
+    }
+
+    private void ClosePickList()
+    {
+        if (_pickList is { } list)
+        {
+            _pickList = null;
+            _inputLayer.Children.Remove(list);
+        }
+    }
+
+    // ---------------------------------------------------------------- project
+
+    private void SetProjecting(bool on)
+    {
+        _projecting = on;
+        if (on)
+        {
+            Editor.Tool = SketchTool.Select;
+        }
+        else
+        {
+            _viewport.HoverAt(null);
+        }
+        OnEditorChanged();
+    }
+
+    private void ProjectPicked(PickId? hit)
+    {
+        if (hit is not { } h || h.Body >= _session.Bodies.Count)
+        {
+            return;
+        }
+        var body = _session.Bodies[h.Body];
+        SketchCurve? curve = null;
+        if (h.Kind == PickKind.Vertex && 3 * h.Index + 2 < body.Geometry.Vertices.Length)
+        {
+            var v = body.Geometry.Vertices;
+            curve = new PointCurve(Plane.ToLocal(new Vec3(v[3 * h.Index], v[3 * h.Index + 1], v[3 * h.Index + 2])));
+        }
+        else if (h.Kind == PickKind.Edge && h.Index < body.Body.Edges.Count)
+        {
+            curve = Projected(body.Body.Edges[h.Index]);
+        }
+        if (curve is null)
+        {
+            _status.Text = "Project: only lines, circles and arcs parallel to the sketch (and vertices) can be projected.";
+            return;
+        }
+        Editor.Project([curve]);
+    }
+
+    private SketchCurve? Projected(EdgeInfo edge)
+    {
+        switch (edge.Type)
+        {
+            case CurveType.Line:
+                var (a, b) = (Plane.ToLocal(edge.Start), Plane.ToLocal(edge.End));
+                return (b - a).Length > 1e-9 ? new LineCurve(a, b) : null;
+            case CurveType.Circle when Math.Abs(Vec3.Dot(edge.Direction.Normalized(), Plane.Normal)) > 0.999:
+                var center = Plane.ToLocal(edge.Center);
+                if ((edge.Start - edge.End).Length < 1e-9)
+                {
+                    return new CircleCurve(center, edge.Radius);
+                }
+                double Angle(Vec3 p) => Plane.ToLocal(p) is var q ? Math.Atan2(q.Y - center.Y, q.X - center.X) : 0;
+                var (s, e, m) = (Angle(edge.Start), Angle(edge.End), Angle(edge.Middle));
+                static double Norm(double x) => (x % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+                return Norm(m - s) <= Norm(e - s)
+                    ? new ArcCurve(center, edge.Radius, s, s + Norm(e - s))
+                    : new ArcCurve(center, edge.Radius, e, e + Norm(s - e));
+            default:
+                return null;
         }
     }
 
@@ -275,13 +486,27 @@ public sealed class SketchMode : IViewportTool, IDisposable
             Orientation = Orientation.Horizontal,
             Children =
             {
-                Tool(SketchTool.Select, "Select", "Select, box-select (right-to-left: crossing) and drag (Esc)"),
+                Tool(SketchTool.Select, "Select", "Select, box-select (right-to-left: crossing) and drag (Esc); hold still to pick from overlapping items"),
+                (_lassoButton = Make("Lasso", "Drag on empty space draws a lasso instead of a box", () =>
+                {
+                    Editor.Lasso = !Editor.Lasso;
+                    OnEditorChanged();
+                })),
                 Tool(SketchTool.Line, "Line", "Line chain (L); Enter ends"),
                 Tool(SketchTool.Rectangle, "Rect", "Two-point rectangle (R)"),
                 Tool(SketchTool.CenterRectangle, "Center rect", "Center rectangle (Shift+R)"),
                 Tool(SketchTool.Circle, "Circle", "Center-radius circle (C)"),
                 Tool(SketchTool.Arc, "Arc", "Center arc, counter-clockwise (A)"),
+                Tool(SketchTool.ThreePointArc, "3pt arc", "Arc through three points: start, end, a point on it (Shift+A)"),
+                Tool(SketchTool.TangentArc, "Tangent arc", "Arc continuing a line or arc from its end"),
                 Tool(SketchTool.Point, "Point", "Point (P)"),
+                Gap(),
+                Tool(SketchTool.Fillet, "Fillet", "Round the corner of two lines; then type the radius (Shift+F)"),
+                Tool(SketchTool.Trim, "Trim", "Remove the clicked piece between intersections (T)"),
+                Tool(SketchTool.Extend, "Extend", "Extend a line to the next curve (E)"),
+                Make("Offset", "Offset the selected curves (chains stay joined); then type the distance (O)", Offset),
+                Make("Mirror", "Mirror the selection about the selected axis or construction line (M)", () => Editor.Mirror()),
+                (_projectButton = Make("Project", "Project model edges and vertices onto the sketch: click them, Esc ends", () => SetProjecting(!_projecting))),
                 Gap(),
                 Make("Dimension", "Dimension the selection, then type a value or expression (D)", Dimension),
                 Make("Construction", "Toggle construction on selected curves (X)", () => Editor.ToggleConstruction()),
@@ -316,10 +541,13 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     private void OnEditorChanged()
     {
+        var active = new SolidColorBrush(Color.FromRgb(46, 104, 170));
         foreach (var (tool, button) in _toolButtons)
         {
-            button.Background = tool == Editor.Tool ? new SolidColorBrush(Color.FromRgb(46, 104, 170)) : null;
+            button.Background = tool == Editor.Tool && !_projecting ? active : null;
         }
+        _lassoButton?.Background = Editor.Lasso ? active : null;
+        _projectButton?.Background = _projecting ? active : null;
         var solution = Editor.Solution;
         var state = solution.Conflicting.Count > 0 ? $"over-constrained ({string.Join(", ", solution.Conflicting)})"
             : solution.DegreesOfFreedom switch
@@ -331,7 +559,8 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var name = Editor.Feature.Name;
         var selection = Editor.Selection.Count > 0 ? $" · {Editor.Selection.Count} selected" : "";
         var hover = Editor.Candidates.Count > 1 ? $" · {Editor.CandidateIndex % Editor.Candidates.Count + 1}/{Editor.Candidates.Count} under cursor (Tab)" : "";
-        _status.Text = $"{name} · {state}{selection}{hover} — {Editor.Message ?? Editor.Hint}";
+        var hint = _projecting ? "Project: click model edges or vertices; Esc ends." : Editor.Message ?? Editor.Hint;
+        _status.Text = $"{name} · {state}{selection}{hover} — {hint}";
         _status.Foreground = solution.Conflicting.Count > 0 ? Brushes.OrangeRed : Brushes.LightGray;
         _overlay.InvalidateVisual();
     }
@@ -350,7 +579,11 @@ public sealed class SketchMode : IViewportTool, IDisposable
     public void Dispose()
     {
         CloseDimensionBox(focusViewport: false);
+        ClosePickList();
+        CancelLongPress();
+        _viewport.HoverAt(null);
         Editor.Changed -= OnEditorChanged;
+        Editor.EditDimensionRequested -= EditDimension;
         _session.Document.Changed -= OnDocumentChanged;
     }
 }
@@ -492,6 +725,26 @@ public sealed class SketchOverlay : Control
             if (snap.Horizontal || snap.Vertical)
             {
                 DrawLabel(context, snapAt + new Point(14, 14), snap.Horizontal ? "H" : "V", SelectedBrush, 11);
+            }
+        }
+
+        if (editor.LassoPath is { Count: > 1 } lasso)
+        {
+            var points = lasso.Select(P).ToList();
+            if (points.All(x => x is not null))
+            {
+                var geometry = new StreamGeometry();
+                using (var g = geometry.Open())
+                {
+                    g.BeginFigure(points[0]!.Value, true);
+                    foreach (var x in points.Skip(1))
+                    {
+                        g.LineTo(x!.Value);
+                    }
+                    g.EndFigure(true);
+                }
+                var tint = Color.FromRgb(90, 150, 255);
+                context.DrawGeometry(new SolidColorBrush(tint, 0.12), new Pen(new SolidColorBrush(tint), 1, DashStyle.Dash), geometry);
             }
         }
 
