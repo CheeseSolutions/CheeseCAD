@@ -1,0 +1,186 @@
+using System.Globalization;
+using CheeseCAD.Kernel;
+using CheeseCAD.Model;
+using CheeseCAD.Model.Export;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Regeneration;
+
+namespace CheeseCAD.Cli;
+
+/// <summary>
+/// Headless CheeseCAD: inspect, re-parameterise and export .cheese designs.
+/// </summary>
+internal static class Program
+{
+    private const string Usage = """
+        CheeseCAD command line
+
+        Usage:
+          cheese info   <design.cheese> [-p name=value]...
+          cheese export <design.cheese> -o <out.step|.stl|.3mf|.brep>... [-p name=value]... [--quality draft|normal|fine]
+          cheese set    <design.cheese> name=value...
+
+        Options:
+          -p, --param name=value   Override a parameter for this run (e.g. -p wall=3mm -p "w=pcb_w + 10")
+          -o, --output path        Output file; the extension selects the format. Repeatable.
+          --quality q              Mesh quality for STL/3MF (default: normal)
+
+        Scripts: write a C# file with `#:project path/to/CheeseCAD.Api.csproj` and run it
+        with `dotnet run script.cs` (see examples/).
+        """;
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            return args switch
+            {
+                ["info", var path, .. var rest] => Info(path, ParseOptions(rest)),
+                ["export", var path, .. var rest] => Export(path, ParseOptions(rest)),
+                ["set", var path, .. var rest] when rest.Length > 0 => Set(path, rest),
+                ["help" or "--help" or "-h"] => Help(0),
+                _ => Help(2),
+            };
+        }
+        catch (Exception e) when (e is IOException or FormatException or ModelException or KernelException
+                                      or ExpressionException or ArgumentException or System.Text.Json.JsonException
+                                      or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"error: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static int Help(int code)
+    {
+        (code == 0 ? Console.Out : Console.Error).WriteLine(Usage);
+        return code;
+    }
+
+    private sealed record Options(Dictionary<string, Expr> Parameters, List<string> Outputs, MeshQuality Quality);
+
+    private static Options ParseOptions(string[] args)
+    {
+        var options = new Options([], [], MeshQuality.Default);
+        for (var i = 0; i < args.Length; i++)
+        {
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
+            switch (args[i])
+            {
+                case "-p" or "--param":
+                    var (name, value) = SplitAssignment(Next());
+                    options.Parameters[name] = value;
+                    break;
+                case "-o" or "--output":
+                    options.Outputs.Add(Next());
+                    break;
+                case "--quality":
+                    options = options with
+                    {
+                        Quality = Next() switch
+                        {
+                            "draft" => new MeshQuality(0.1, 0.5),
+                            "normal" => MeshQuality.Default,
+                            "fine" => new MeshQuality(0.002, 0.05),
+                            var q => throw new ArgumentException($"Unknown quality '{q}' (draft, normal, fine)."),
+                        },
+                    };
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown option '{args[i]}'. Run 'cheese help'.");
+            }
+        }
+        return options;
+    }
+
+    private static (string Name, Expr Value) SplitAssignment(string text)
+    {
+        var eq = text.IndexOf('=');
+        if (eq <= 0)
+        {
+            throw new ArgumentException($"Expected name=value, got '{text}'.");
+        }
+        return (text[..eq].Trim(), new Expr(text[(eq + 1)..].Trim()));
+    }
+
+    private static RegenResult Regenerate(Document document, Options options, out ParameterValues values)
+    {
+        values = document.EvaluateParameters(options.Parameters);
+        return document.Regenerate(options.Parameters);
+    }
+
+    private static int Info(string path, Options options)
+    {
+        var document = Document.Load(path);
+        var result = Regenerate(document, options, out var values);
+
+        Console.WriteLine("Parameters");
+        foreach (var p in document.Parameters)
+        {
+            var expr = options.Parameters.TryGetValue(p.Name, out var o) ? $"{o} (override)" : p.Expression.Text;
+            var shown = values[p.Name].ToString();
+            Console.WriteLine($"  {p.Name,-14} = {expr,-28} {(shown == expr ? "" : "→ " + shown)}{(p.Comment is null ? "" : "   # " + p.Comment)}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("Timeline");
+        foreach (var f in result.Features)
+        {
+            var mark = f.State switch { FeatureState.Ok => "ok", FeatureState.Suppressed => "--", _ => "!!" };
+            Console.WriteLine($"  [{mark}] {f.Name,-14} {f.FeatureId,-5} {f.Duration.TotalMilliseconds,7:F1} ms  {f.Message}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("Bodies");
+        foreach (var b in result.State.Bodies)
+        {
+            var size = b.Shape.Bounds.Size;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  {b.Name,-8} {b.Shape.Volume,12:F2} mm³  {size.X:F2} × {size.Y:F2} × {size.Z:F2} mm  {b.Faces.Count} faces"));
+        }
+        return result.HasErrors ? 3 : 0;
+    }
+
+    private static int Export(string path, Options options)
+    {
+        if (options.Outputs.Count == 0)
+        {
+            throw new ArgumentException("Give at least one output with -o.");
+        }
+        var document = Document.Load(path);
+        var result = Regenerate(document, options, out _);
+        foreach (var error in result.Errors)
+        {
+            Console.Error.WriteLine($"error: {error.Name} ({error.FeatureId}): {error.Message}");
+        }
+        if (result.HasErrors)
+        {
+            return 3;
+        }
+        foreach (var output in options.Outputs)
+        {
+            Exporter.Export(result.State, output, options.Quality);
+            Console.WriteLine($"wrote {output}");
+        }
+        return 0;
+    }
+
+    private static int Set(string path, string[] assignments)
+    {
+        var document = Document.Load(path);
+        foreach (var assignment in assignments)
+        {
+            var (name, value) = SplitAssignment(assignment);
+            if (document.Parameters.All(p => p.Name != name))
+            {
+                throw new ArgumentException($"No parameter '{name}' in {path}.");
+            }
+            document.SetParameter(name, value);
+        }
+        // Validate before writing.
+        document.EvaluateParameters();
+        document.Save(path);
+        Console.WriteLine($"updated {path}");
+        return 0;
+    }
+}

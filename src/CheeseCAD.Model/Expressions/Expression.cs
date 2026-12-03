@@ -174,11 +174,8 @@ public abstract record Expression
                     return Quantity.Radians(Name switch { "asin" => Math.Asin(x), "acos" => Math.Acos(x), _ => Math.Atan(x) });
                 case "atan2":
                     Arity(2);
-                    if (args[0].Dimension != args[1].Dimension)
-                    {
-                        throw new ExpressionException("atan2() arguments must have the same unit.");
-                    }
-                    return Quantity.Radians(Math.Atan2(args[0].Value, args[1].Value));
+                    var (ay, ax) = Binary.HarmonizePublic(args[0], args[1]);
+                    return Quantity.Radians(Math.Atan2(ay.Value, ax.Value));
                 case "sqrt":
                     Arity(1);
                     var d = args[0].Dimension;

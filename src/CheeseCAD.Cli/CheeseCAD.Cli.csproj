@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>CheeseCAD.Cli</RootNamespace>
+    <AssemblyName>cheese</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
+  </ItemGroup>
+</Project>

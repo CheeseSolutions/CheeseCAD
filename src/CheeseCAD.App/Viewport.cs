@@ -32,12 +32,24 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     public Viewport()
     {
         Focusable = true;
+        // Developer aid for screenshots: CHEESECAD_VIEW="yawDegrees,pitchDegrees".
+        if (Environment.GetEnvironmentVariable("CHEESECAD_VIEW") is { } view &&
+            view.Split(',') is [var yaw, var pitch] &&
+            float.TryParse(yaw, System.Globalization.CultureInfo.InvariantCulture, out var y) &&
+            float.TryParse(pitch, System.Globalization.CultureInfo.InvariantCulture, out var p))
+        {
+            _camera.Yaw = y * MathF.PI / 180;
+            _camera.Pitch = p * MathF.PI / 180;
+        }
     }
 
-    public void ShowMesh(Mesh mesh)
+    public void ShowMesh(Mesh mesh, bool keepCamera = false)
     {
         _pendingMesh = mesh;
-        FitToMesh(mesh);
+        if (!keepCamera)
+        {
+            FitToMesh(mesh);
+        }
         RequestNextFrameRendering();
     }
 

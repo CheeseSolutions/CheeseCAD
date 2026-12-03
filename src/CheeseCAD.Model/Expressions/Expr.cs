@@ -30,6 +30,51 @@ public readonly record struct Expr
 
     public static implicit operator Expr(string text) => new(text);
 
+    // Arithmetic builds expression text, so results stay parametric in the document:
+    // pcbWidth + 2 * wall  ->  "pcb_w + 2 * wall".
+    public static Expr operator +(Expr a, Expr b) => new($"{a.Operand(1)} + {b.Operand(1)}");
+    public static Expr operator -(Expr a, Expr b) => new($"{a.Operand(1)} - {b.Operand(2)}");
+    public static Expr operator *(Expr a, Expr b) => new($"{a.Operand(2)} * {b.Operand(2)}");
+    public static Expr operator /(Expr a, Expr b) => new($"{a.Operand(2)} / {b.Operand(3)}");
+    public static Expr operator -(Expr a) => new($"-{a.Operand(3)}");
+
+    /// <summary>The text, parenthesised unless it binds at least as tightly as <paramref name="level"/> (1 sum, 2 product, 3 atom).</summary>
+    private string Operand(int level) => Precedence(Text) >= level ? Text : $"({Text})";
+
+    private static int Precedence(string text)
+    {
+        var depth = 0;
+        var lowest = 3;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (depth == 0 && i > 0 && (c == '+' || c == '-') && !IsExponentSign(text, i))
+            {
+                return 1;
+            }
+            else if (depth == 0 && (c == '*' || c == '/'))
+            {
+                lowest = 2;
+            }
+            else if (depth == 0 && i == 0 && c == '-')
+            {
+                lowest = Math.Min(lowest, 2);
+            }
+        }
+        return lowest;
+    }
+
+    private static bool IsExponentSign(string text, int i) =>
+        i >= 2 && (text[i - 1] == 'e' || text[i - 1] == 'E') && char.IsDigit(text[i - 2]);
+
     public override string ToString() => Text;
 }
 

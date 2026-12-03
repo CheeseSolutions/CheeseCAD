@@ -54,11 +54,17 @@ Kernel  <-  Sketch  <-  Model  <-  Api  <-  Cli
    the timeline as a "script feature" whose parameters show up in the UI.
 3. **Incremental regeneration.** Each feature caches its output keyed by a hash of
    its inputs and parameters. Editing feature N re-runs N..end, off the UI thread.
-4. **Topological naming from day one.** References to faces/edges are stored as
-   (feature id, generator role) — e.g. `extrude#3.side(sketch#2/e12)`, `.top`,
-   `.bottom` — resolved through OCCT's `Generated`/`Modified` history, with a
-   geometric-signature fallback and a repair UI when resolution fails.
-5. **Units.** Internally millimetres and radians. Parameters are expressions with
+4. **Topological naming from day one.** Every face of a body carries names given by
+   the feature that created it — `f3/start`, `f3/end`, `f3/side/e2` (side wall swept
+   from sketch entity e2), `f5/fillet`, `f6/inner` — and keeps them through later
+   operations via the kernel's face history (`Modified`/`Generated`, including the
+   face merging after booleans). Stored references are *queries* over those names
+   plus geometric filters (`NamedFaces("f3/end")`, `EdgesBetween(a, b)`,
+   `FacingUp`, `Vertical`, `Top`), so they re-resolve correctly after upstream
+   edits. A repair UI for references that resolve to nothing comes with M5.
+5. **Failures don't stop the timeline.** A failing feature is reported with a
+   message and skipped, like a red feature in Fusion; later features still run.
+6. **Units.** Internally millimetres and radians. Parameters are expressions with
    units (`wall = 2 mm`, `width = pcb_w + 2 * wall`).
 
 ## Extensibility: more than solids

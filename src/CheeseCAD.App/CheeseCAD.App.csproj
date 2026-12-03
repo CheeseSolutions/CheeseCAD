@@ -12,7 +12,7 @@
     <PackageReference Include="Avalonia.Wayland" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../CheeseCAD.Kernel/CheeseCAD.Kernel.csproj" />
+    <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
     <ProjectReference Include="../CheeseCAD.Rendering/CheeseCAD.Rendering.csproj" />
   </ItemGroup>
 </Project>

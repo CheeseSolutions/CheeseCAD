@@ -9,3 +9,4 @@ native/build/
 *.swp
 TestResults/
 out/
+examples/*/out/

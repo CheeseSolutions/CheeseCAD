@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CheeseCAD.Api</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Scripts reference this; docs show up in autocomplete. Don't fail the build on missing docs yet. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
+  </ItemGroup>
+</Project>

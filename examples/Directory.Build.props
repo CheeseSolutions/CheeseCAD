@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <!-- Single-file scripts (dotnet run script.cs) default to Native AOT; scripts don't need it. -->
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+</Project>

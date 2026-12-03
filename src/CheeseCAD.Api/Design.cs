@@ -1,0 +1,180 @@
+using CheeseCAD.Kernel;
+using CheeseCAD.Model;
+using CheeseCAD.Model.Export;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Features;
+using CheeseCAD.Model.References;
+using CheeseCAD.Model.Regeneration;
+
+namespace CheeseCAD.Api;
+
+/// <summary>
+/// The scripting entry point: builds a parametric design as a Fusion-style timeline.
+/// Every call appends a feature to the same document the CheeseCAD app edits, so a
+/// script's result can be opened, tweaked and re-exported without the script.
+/// </summary>
+/// <example>
+/// <code>
+/// var d = new Design();
+/// var size = d.Parameter("size", 20.Mm());
+/// var sketch = d.Sketch(Plane.XY, s => s.CenterRectangle(0, 0, size, size));
+/// var cube = d.Extrude(sketch, size);
+/// d.Fillet(cube.EndFaces.Edges, 2);
+/// d.Export("cube.3mf");
+/// </code>
+/// </example>
+public sealed class Design
+{
+    public Design() : this(new Document()) { }
+
+    public Design(Document document) => Document = document;
+
+    /// <summary>Opens a saved design to inspect or extend it.</summary>
+    public static Design Open(string path) => new(Document.Load(path));
+
+    /// <summary>The underlying document (parameters, timeline).</summary>
+    public Document Document { get; }
+
+    private Component Root => Document.Root;
+
+    // ---------------------------------------------------------------- parameters
+
+    /// <summary>
+    /// Defines (or redefines) a user parameter and returns it as an expression to use in
+    /// dimensions: <c>var wall = d.Parameter("wall", 2.Mm());</c>. Parameters show up in
+    /// the app's parameter table and can be overridden from the command line.
+    /// </summary>
+    public Expr Parameter(string name, Expr value, string? comment = null)
+    {
+        Document.SetParameter(name, value, comment);
+        return new Expr(name);
+    }
+
+    // ---------------------------------------------------------------- sketches and planes
+
+    /// <summary>Starts a sketch on <paramref name="plane"/> and lets <paramref name="draw"/> fill it.</summary>
+    public Sketch Sketch(Plane plane, Action<Sketch>? draw = null)
+    {
+        var sketch = new Sketch(Root.Add(new SketchFeature { Plane = plane.Reference }));
+        draw?.Invoke(sketch);
+        return sketch;
+    }
+
+    /// <summary>A construction plane offset along the normal of <paramref name="basePlane"/>.</summary>
+    public ConstructionPlane OffsetPlane(Plane basePlane, Expr offset) =>
+        new(Root.Add(new OffsetPlaneFeature { Base = basePlane.Reference, Offset = offset }));
+
+    // ---------------------------------------------------------------- solids
+
+    /// <summary>Extrudes a profile along the sketch normal (a negative distance goes the other way).</summary>
+    /// <param name="profile">A sketch (all its regions) or <see cref="Api.Sketch.ProfileAt"/>.</param>
+    /// <param name="distance">Length; the total length when <paramref name="symmetric"/>.</param>
+    /// <param name="operation">New body, or join/cut/intersect existing bodies.</param>
+    /// <param name="symmetric">Extend equally to both sides of the sketch plane.</param>
+    /// <param name="startOffset">Start this far from the sketch plane.</param>
+    /// <param name="participants">Bodies to join/cut/intersect; default: every body it touches.</param>
+    public Sweep Extrude(Profile profile, Expr distance, Operation operation = Operation.NewBody,
+        bool symmetric = false, Expr? startOffset = null, params Body[] participants) =>
+        new(Root.Add(new ExtrudeFeature
+        {
+            Profile = profile.Reference,
+            Distance = distance,
+            Operation = operation.ToModel(),
+            Symmetric = symmetric,
+            StartOffset = startOffset ?? 0,
+            Participants = [.. participants.Select(b => b.Id)],
+        }));
+
+    /// <summary>Extrudes through every body (for through-holes and cutouts).</summary>
+    /// <param name="profile">Profile to extrude.</param>
+    /// <param name="operation">Usually <see cref="Api.Operation.Cut"/>.</param>
+    /// <param name="flip">Go against the sketch normal.</param>
+    /// <param name="bothSides">Go through in both directions.</param>
+    public Sweep ExtrudeThroughAll(Profile profile, Operation operation = Operation.Cut, bool flip = false, bool bothSides = false) =>
+        new(Root.Add(new ExtrudeFeature
+        {
+            Profile = profile.Reference,
+            Extent = ExtentKind.ThroughAll,
+            Operation = operation.ToModel(),
+            Flip = flip,
+            Symmetric = bothSides,
+        }));
+
+    /// <summary>Revolves a profile around an axis (default: full turn).</summary>
+    public Sweep Revolve(Profile profile, Axis axis, Expr? angle = null, Operation operation = Operation.NewBody,
+        bool symmetric = false) =>
+        new(Root.Add(new RevolveFeature
+        {
+            Profile = profile.Reference,
+            Axis = axis.Reference,
+            Angle = angle ?? "360 deg",
+            Operation = operation.ToModel(),
+            Symmetric = symmetric,
+        }));
+
+    /// <summary>Rounds edges.</summary>
+    public FeatureRef Fillet(Edges edges, Expr radius) =>
+        new(Root.Add(new FilletFeature { Edges = edges.Query, Radius = radius }));
+
+    /// <summary>Bevels edges.</summary>
+    public FeatureRef Chamfer(Edges edges, Expr distance) =>
+        new(Root.Add(new ChamferFeature { Edges = edges.Query, Distance = distance }));
+
+    /// <summary>Hollows a body, removing <paramref name="openFaces"/>; walls are <paramref name="thickness"/> thick, measured inwards.</summary>
+    public FeatureRef Shell(Faces openFaces, Expr thickness) =>
+        new(Root.Add(new ShellFeature { OpenFaces = openFaces.Query, Thickness = thickness }));
+
+    /// <summary>Joins, cuts or intersects <paramref name="target"/> with <paramref name="tools"/>.</summary>
+    public FeatureRef Combine(Body target, Operation operation, params Body[] tools) =>
+        new(Root.Add(new CombineFeature { Target = target.Id, Tools = [.. tools.Select(t => t.Id)], Operation = operation.ToModel() }));
+
+    // ---------------------------------------------------------------- results
+
+    /// <summary>
+    /// Rebuilds the timeline. Throws <see cref="DesignException"/> if a feature fails,
+    /// unless <paramref name="throwOnError"/> is false.
+    /// </summary>
+    public BuildResult Build(bool throwOnError = true, IReadOnlyDictionary<string, Expr>? parameterOverrides = null)
+    {
+        var result = new BuildResult(Document.Regenerate(parameterOverrides));
+        if (throwOnError && result.Regen.HasErrors)
+        {
+            throw new DesignException(result.Regen.Errors.ToList());
+        }
+        return result;
+    }
+
+    /// <summary>Builds and exports all bodies; the format follows the extension (.step, .stl, .3mf, .brep).</summary>
+    public BuildResult Export(string path, MeshQuality? quality = null)
+    {
+        var result = Build();
+        Exporter.Export(result.Regen.State, path, quality);
+        return result;
+    }
+
+    /// <summary>Saves the design (timeline and parameters) as a .cheese file for the app and the CLI.</summary>
+    public void Save(string path) => Document.Save(path);
+}
+
+/// <summary>The outcome of building a design.</summary>
+public sealed class BuildResult
+{
+    internal BuildResult(RegenResult regen) => Regen = regen;
+
+    public RegenResult Regen { get; }
+
+    public IReadOnlyList<BodyInfo> Bodies => [.. Regen.State.Bodies.Select(b => new BodyInfo(b.Id, b.Name, b.Shape.Volume, b.Shape.Bounds, b.Shape))];
+
+    /// <summary>A one-line-per-body summary.</summary>
+    public override string ToString() =>
+        string.Join(Environment.NewLine, Bodies.Select(b => $"{b.Name}: {b.Volume:F1} mm³, {b.Bounds.Size.X:F1} × {b.Bounds.Size.Y:F1} × {b.Bounds.Size.Z:F1} mm"));
+}
+
+public sealed record BodyInfo(string Id, string Name, double Volume, Box3 Bounds, Shape Shape);
+
+/// <summary>One or more features failed to build.</summary>
+public sealed class DesignException(IReadOnlyList<FeatureStatus> errors)
+    : Exception("Design failed to build:" + string.Concat(errors.Select(e => $"{Environment.NewLine}  {e.Name} ({e.FeatureId}): {e.Message}")))
+{
+    public IReadOnlyList<FeatureStatus> Errors { get; } = errors;
+}

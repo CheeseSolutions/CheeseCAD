@@ -18,7 +18,7 @@ Prove the three risky integrations end to end.
 
 **Done when:** all three run on Fedora and in CI.
 
-## M1 — Headless parametric core and API v0
+## M1 — Headless parametric core and API v0 ✅ (2026-12-03)
 
 - Document, components, parameters/expressions with units, timeline, cached
   regeneration, command/undo stack, JSON save/load.
@@ -31,6 +31,13 @@ Prove the three risky integrations end to end.
 **Done when:** a parametric PCB enclosure (base and lid, screw bosses, cutouts) is
 written as a C# script in an IDE with autocomplete and exported to STEP/STL/3MF
 files that slice correctly.
+
+Result: `examples/pcb-enclosure/enclosure.cs` (16 features, rebuilds in ~120 ms);
+OrcaSlicer reads both bodies of the 3MF as manifold with matching volumes.
+Scripts are .NET 10 file-based apps (`dotnet run script.cs` with `#:project`), so
+the CLI doesn't need to host Roslyn yet; in-app scripting (Roslyn) stays in M6.
+Not done yet: cached BREP results inside `.cheese` (regeneration is fast enough so
+far), STEP export with per-body names.
 
 ## M2 — Constraint sketcher core (headless)
 
