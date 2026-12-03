@@ -373,6 +373,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     {
         if (_tool is { } tool)
         {
+            Focus();
             tool.PointerMoved(at, modifiers);
             tool.PointerPressed(at, modifiers, 1);
             tool.PointerReleased(at, modifiers);
@@ -519,6 +520,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
+        ClaimKeyboard();
         var position = e.GetPosition(this);
         var delta = position - _lastPointer;
         _lastPointer = position;
@@ -542,6 +544,26 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
                 break;
         }
         base.OnPointerMoved(e);
+    }
+
+    /// <summary>
+    /// Keys (Esc, tool shortcuts) go to the view while the pointer is over it, unless the
+    /// user is typing somewhere or a menu is open: focus left on a button, on nothing, or on
+    /// a control that's gone (a closed value box) would otherwise swallow them.
+    /// </summary>
+    private void ClaimKeyboard()
+    {
+        if (IsFocused || Avalonia.Controls.TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return;
+        }
+        var focused = top.FocusManager?.GetFocusedElement();
+        // A popup (open menu) is a top level of its own; a removed control has none.
+        var root = focused is Visual visual ? Avalonia.Controls.TopLevel.GetTopLevel(visual) : null;
+        if (focused is null || root is null || root == top && focused is not Avalonia.Controls.TextBox)
+        {
+            Focus();
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

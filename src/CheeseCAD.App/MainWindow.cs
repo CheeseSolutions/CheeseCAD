@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
@@ -876,6 +877,31 @@ public sealed class MainWindow : Window
         var delay = 1500;
         foreach (var (step, i) in steps.Select((p, i) => (p, i)))
         {
+            // ribbon:Label clicks a ribbon button; focused:Key sends a key to the focused element (as typing would); log prints focus and tool.
+            if (step.StartsWith("ribbon:", StringComparison.Ordinal) || step.StartsWith("focused:", StringComparison.Ordinal) || step == "log")
+            {
+                DispatcherTimer.RunOnce(() =>
+                {
+                    var focused = FocusManager?.GetFocusedElement();
+                    if (step == "log")
+                    {
+                        Console.Error.WriteLine($"STATE focus={focused?.GetType().Name ?? "null"} tool={_sketchMode?.Editor.Tool.ToString() ?? "-"}");
+                    }
+                    else if (step.StartsWith("ribbon:", StringComparison.Ordinal))
+                    {
+                        var label = step[7..];
+                        var button = this.GetVisualDescendants().OfType<Button>()
+                            .FirstOrDefault(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label));
+                        button?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    }
+                    else
+                    {
+                        var target = focused as Avalonia.Interactivity.Interactive ?? this;
+                        target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Enum.Parse<Key>(step[8..]) });
+                    }
+                }, TimeSpan.FromMilliseconds(delay + 300 * i));
+                continue;
+            }
             // move:x,y moves the pointer; type:text fills the focused text box; box:Key presses a key in it.
             if (step.StartsWith("move:", StringComparison.Ordinal) || step.StartsWith("type:", StringComparison.Ordinal) || step.StartsWith("box:", StringComparison.Ordinal))
             {
