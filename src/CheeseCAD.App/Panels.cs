@@ -665,6 +665,7 @@ public sealed class TimelineStrip : UserControl
         "Hole" => "◎",
         "Pattern" => "⁙",
         "Mirror" => "⇋",
+        "Import" => "⤓",
         _ => "•",
     };
 }

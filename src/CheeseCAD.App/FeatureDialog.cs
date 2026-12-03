@@ -1158,6 +1158,12 @@ public sealed class FeatureDialog : IPanelTool
                 BoolRow("Flip", () => f.Flip, v => f.Flip = v);
                 BoolRow("Join", () => f.Join, v => f.Join = v);
                 break;
+            case ImportFeature f:
+                Add("Source", new TextBlock { Text = f.SourceFile ?? "(unknown)", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, null, () => { });
+                ExprRow("Move X", () => f.OffsetX, v => f.OffsetX = v);
+                ExprRow("Move Y", () => f.OffsetY, v => f.OffsetY = v);
+                ExprRow("Move Z", () => f.OffsetZ, v => f.OffsetZ = v);
+                break;
             case MirrorFeature f:
                 SelectorRow(BodySelector("Bodies", f.Bodies));
                 ChoiceRow("Plane", PlaneChoices, () => f.Plane, v => f.Plane = v);

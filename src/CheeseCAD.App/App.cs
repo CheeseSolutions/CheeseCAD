@@ -17,7 +17,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow(desktop.Args is [var path, ..] ? path : null);
+            desktop.MainWindow = new MainWindow(desktop.Args is [var path, ..] && path.Length > 0 ? path : null);
         }
         base.OnFrameworkInitializationCompleted();
     }

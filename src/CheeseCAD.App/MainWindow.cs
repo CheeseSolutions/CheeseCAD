@@ -49,6 +49,13 @@ public sealed class MainWindow : Window
     private readonly HandleOverlay _handles;
     private readonly Panel _panelHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private IPanelTool? _panelTool;
+    private readonly Settings _settings = Settings.Load();
+    private readonly List<(string Menu, string Command, string Gesture)> _shortcuts = [];
+    private readonly MenuItem _recentMenu = new() { Header = "Open _recent" };
+    private readonly string _recoverySlot = Recovery.NewSlot();
+    private readonly DispatcherTimer _autosave = new();
+    private string? _autosavedJson;
+    private bool _closeConfirmed;
     private readonly List<RelayCommand> _commands = [];
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
@@ -72,6 +79,11 @@ public sealed class MainWindow : Window
         _session = new DesignSession(new Document(), null);
         Content = BuildLayout();
         WireEvents();
+        _viewport.ShowGrid = _settings.ShowGrid;
+        _viewport.SetOrthographic(_settings.Orthographic);
+        _autosave.Tick += (_, _) => Autosave();
+        RestartAutosave();
+        Opened += (_, _) => _ = OfferRecovery();
 
         if (path is not null)
         {
@@ -120,14 +132,29 @@ public sealed class MainWindow : Window
 
     private Menu BuildMenu()
     {
+        var menu = "";
         MenuItem Item(string header, Action action, string? gesture = null, Func<bool>? enabled = null)
         {
             var command = new RelayCommand(action, enabled);
             _commands.Add(command);
             var item = new MenuItem { Header = header, Command = command };
-            if (gesture is not null)
+            var name = header.Replace("_", "").TrimEnd('…');
+            if (_settings.Shortcuts.TryGetValue(name, out var custom))
             {
-                var keys = KeyGesture.Parse(gesture);
+                gesture = custom.Length == 0 ? null : custom;
+            }
+            KeyGesture? parsed = null;
+            try
+            {
+                parsed = gesture is null ? null : KeyGesture.Parse(gesture);
+            }
+            catch (ArgumentException)
+            {
+            }
+            _shortcuts.Add((menu, name, System.Text.RegularExpressions.Regex.Replace(parsed?.ToString() ?? "", @"\bD(\d)\b", "$1")));
+            if (parsed is not null)
+            {
+                var keys = parsed;
                 item.InputGesture = keys;
                 // Plain keys only act in the viewport, so typing in a text box isn't a shortcut.
                 var target = keys.KeyModifiers == KeyModifiers.None ? _viewport.KeyBindings : KeyBindings;
@@ -148,22 +175,30 @@ public sealed class MainWindow : Window
             _viewport.Filter = on ? _viewport.Filter | flag : _viewport.Filter & ~flag;
         });
 
+        menu = "File";
+        _recentMenu.SubmenuOpened += (_, _) => FillRecent();
+        _recentMenu.Items.Add(new MenuItem { Header = "(none)", IsEnabled = false });
         var file = new MenuItem
         {
             Header = "_File",
             Items =
             {
-                Item("_New", NewDocument, "Ctrl+N"),
+                Item("_New", () => _ = NewDocument(), "Ctrl+N"),
                 Item("_Open…", () => _ = OpenDialog(), "Ctrl+O"),
+                _recentMenu,
                 Item("_Save", () => _ = SaveAsync(false), "Ctrl+S"),
                 Item("Save _As…", () => _ = SaveAsync(true), "Ctrl+Shift+S"),
                 Item("_Reload from disk", () => Reload(), "Ctrl+R", () => _session.Path is not null),
                 new Separator(),
-                Item("_Export…", () => _ = ExportDialog(), "Ctrl+E", () => _session.Bodies.Count > 0),
+                Item("_Import STEP…", () => _ = ImportDialog(), "Ctrl+I", () => _panelTool is null && _session.Result is not null),
+                Item("_Export…", () => _ = ExportDialog(), "Ctrl+E", () => _session.Bodies.Count > 0 && _panelTool is null),
+                new Separator(),
+                Item("Se_ttings…", () => _ = EditSettings()),
                 new Separator(),
                 Item("_Quit", Close, "Ctrl+Q"),
             },
         };
+        menu = "Edit";
         var edit = new MenuItem
         {
             Header = "_Edit",
@@ -175,6 +210,7 @@ public sealed class MainWindow : Window
                 Item("Clear selection", ClearSelection, "Escape"),
             },
         };
+        menu = "View";
         var view = new MenuItem
         {
             Header = "_View",
@@ -190,10 +226,11 @@ public sealed class MainWindow : Window
                 Item("Top", () => _viewport.ShowView(StandardView.Top), "D5"),
                 Item("Bottom", () => _viewport.ShowView(StandardView.Bottom), "D6"),
                 new Separator(),
-                Toggle("_Orthographic", false, _viewport.SetOrthographic),
-                Toggle("_Grid", true, on => _viewport.ShowGrid = on),
+                Toggle("_Orthographic", _settings.Orthographic, _viewport.SetOrthographic),
+                Toggle("_Grid", _settings.ShowGrid, on => _viewport.ShowGrid = on),
             },
         };
+        menu = "Sketch";
         var sketch = new MenuItem
         {
             Header = "S_ketch",
@@ -208,6 +245,7 @@ public sealed class MainWindow : Window
             },
         };
         Func<bool> canCreate = () => _panelTool is null && _session.Result is not null;
+        menu = "Solid";
         var solid = new MenuItem
         {
             Header = "S_olid",
@@ -229,6 +267,7 @@ public sealed class MainWindow : Window
                 Item("Offset _plane…", () => Create("plane"), null, canCreate),
             },
         };
+        menu = "Inspect";
         var inspect = new MenuItem
         {
             Header = "_Inspect",
@@ -239,7 +278,13 @@ public sealed class MainWindow : Window
             Header = "_Select",
             Items = { Filter("Faces", PickFilter.Faces), Filter("Edges", PickFilter.Edges), Filter("Vertices", PickFilter.Vertices) },
         };
-        return new Menu { Items = { file, edit, view, sketch, solid, inspect, select } };
+                menu = "Help";
+        var help = new MenuItem
+        {
+            Header = "_Help",
+            Items = { Item("_Keyboard shortcuts", () => _ = Dialogs.Shortcuts(this, _shortcuts), "F1") },
+        };
+        return new Menu { Items = { file, edit, view, sketch, solid, inspect, select, help } };
     }
 
     private void WireEvents()
@@ -308,7 +353,9 @@ public sealed class MainWindow : Window
     {
         try
         {
+            DropRecovery();
             Attach(DesignSession.Open(path));
+            _settings.AddRecent(path);
             ShowMessage(null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ModelException or System.Text.Json.JsonException or InvalidDataException)
@@ -317,9 +364,192 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void NewDocument()
+    private async Task NewDocument()
     {
-        Attach(new DesignSession(new Document(), null));
+        if (await ConfirmDiscard())
+        {
+            DropRecovery();
+            Attach(new DesignSession(new Document(), null));
+        }
+    }
+
+    /// <summary>Asks before unsaved changes are lost; false means "don't".</summary>
+    private async Task<bool> ConfirmDiscard()
+    {
+        if (!_session.Dirty)
+        {
+            return true;
+        }
+        var name = _session.Path is null ? "this design" : Path.GetFileName(_session.Path);
+        var answer = await Dialogs.Ask(this, "Unsaved changes", $"Save the changes to {name}?", "Save", "Don't save", "Cancel");
+        switch (answer)
+        {
+            case "Save":
+                await SaveAsync(false);
+                return !_session.Dirty;
+            case "Don't save":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closeConfirmed || !_session.Dirty)
+        {
+            return;
+        }
+        e.Cancel = true;
+        _ = CloseAfterConfirm();
+    }
+
+    private async Task CloseAfterConfirm()
+    {
+        if (await ConfirmDiscard())
+        {
+            _closeConfirmed = true;
+            Close();
+        }
+    }
+
+    // ---------------------------------------------------------------- autosave and recovery
+
+    private void RestartAutosave()
+    {
+        _autosave.Stop();
+        if (_settings.AutosaveSeconds > 0)
+        {
+            _autosave.Interval = TimeSpan.FromSeconds(_settings.AutosaveSeconds);
+            _autosave.Start();
+        }
+    }
+
+    private void Autosave()
+    {
+        // Not in the middle of a dialog's live preview: that state may be cancelled.
+        if (!_session.Dirty || _panelTool is FeatureDialog)
+        {
+            return;
+        }
+        var json = _session.Document.ToJson();
+        if (json == _autosavedJson)
+        {
+            return;
+        }
+        try
+        {
+            Recovery.Write(_recoverySlot, _session.Document, _session.Path);
+            _autosavedJson = json;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"Autosave failed: {e.Message}");
+        }
+    }
+
+    private void DropRecovery()
+    {
+        Recovery.Delete(_recoverySlot);
+        _autosavedJson = null;
+    }
+
+    /// <summary>After a crash, offers the work autosaved by the previous run.</summary>
+    private async Task OfferRecovery()
+    {
+        foreach (var entry in Recovery.Leftovers())
+        {
+            var name = entry.OriginalPath is null ? "an unsaved design" : Path.GetFileName(entry.OriginalPath);
+            var answer = await Dialogs.Ask(this, "Recover unsaved work",
+                $"CheeseCAD didn't close properly. Recover the changes to {name} autosaved at {entry.SavedAt:g}?",
+                "Recover", "Discard", "Later");
+            if (answer == "Recover")
+            {
+                if (!await ConfirmDiscard())
+                {
+                    return;
+                }
+                try
+                {
+                    var session = new DesignSession(Document.Load(entry.File), entry.OriginalPath);
+                    session.MarkDirty();
+                    Attach(session);
+                    Recovery.Delete(entry.File);
+                    ShowMessage($"Recovered {name}; save it to keep it.");
+                    Autosave();
+                }
+                catch (Exception e) when (e is IOException or ModelException or System.Text.Json.JsonException or InvalidDataException or FormatException)
+                {
+                    ShowMessage($"Could not recover {name}: {e.Message}");
+                }
+                return;
+            }
+            if (answer == "Discard")
+            {
+                Recovery.Delete(entry.File);
+            }
+            else
+            {
+                return;
+            }
+        }
+    }
+
+    private void FillRecent()
+    {
+        _recentMenu.Items.Clear();
+        foreach (var path in _settings.RecentFiles)
+        {
+            var item = new MenuItem { Header = path.Replace("_", "__"), IsEnabled = File.Exists(path) };
+            item.Click += async (_, _) =>
+            {
+                if (await ConfirmDiscard())
+                {
+                    Open(path);
+                }
+            };
+            _recentMenu.Items.Add(item);
+        }
+        if (_recentMenu.Items.Count == 0)
+        {
+            _recentMenu.Items.Add(new MenuItem { Header = "(none)", IsEnabled = false });
+        }
+    }
+
+    private async Task EditSettings()
+    {
+        if (await Dialogs.EditSettings(this, _settings))
+        {
+            RestartAutosave();
+        }
+    }
+
+    private async Task ImportDialog()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import",
+            FileTypeFilter = [new FilePickerFileType("STEP or BREP") { Patterns = ["*.step", "*.stp", "*.STEP", "*.STP", "*.brep"] }],
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path)
+        {
+            return;
+        }
+        ExitSketch();
+        ShowMessage($"Importing {Path.GetFileName(path)}…");
+        try
+        {
+            var document = _session.Document;
+            var feature = await Task.Run(() => Model.Features.ImportFeature.FromFile(document, path));
+            _session.Edit($"Import {Path.GetFileName(path)}", d => d.Root.Add(feature));
+            _fitOnNextBuild = true;
+            ShowMessage($"Imported {Path.GetFileName(path)}.");
+        }
+        catch (Exception e) when (e is IOException or KernelException or ModelException or UnauthorizedAccessException)
+        {
+            ShowMessage($"Import failed: {e.Message}");
+        }
     }
 
     private void Reload(bool quiet = false)
@@ -348,7 +578,7 @@ public sealed class MainWindow : Window
             Title = "Open design",
             FileTypeFilter = [CheeseFiles],
         });
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path && await ConfirmDiscard())
         {
             Open(path);
         }
@@ -376,6 +606,8 @@ public sealed class MainWindow : Window
         {
             _watcher?.Dispose();
             _session.Save(path);
+            _settings.AddRecent(path);
+            DropRecovery();
             ShowMessage($"Saved {Path.GetFileName(path)}.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -387,30 +619,14 @@ public sealed class MainWindow : Window
 
     private async Task ExportDialog()
     {
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Export",
-            FileTypeChoices =
-            [
-                new("3MF (3D printing)") { Patterns = ["*.3mf"] },
-                new("STEP") { Patterns = ["*.step", "*.stp"] },
-                new("STL") { Patterns = ["*.stl"] },
-            ],
-            DefaultExtension = "3mf",
-            SuggestedFileName = Path.GetFileNameWithoutExtension(_session.Path ?? "design") + ".3mf",
-        });
-        if (file?.TryGetLocalPath() is not { } path || _session.Result is not { } result)
+        if (_session.Result is not { } result)
         {
             return;
         }
-        try
+        var name = Path.GetFileNameWithoutExtension(_session.Path ?? "design");
+        if (await Dialogs.Export(this, result.State, _settings, name) is { } message)
         {
-            await Task.Run(() => Exporter.Export(result.State, path));
-            ShowMessage($"Exported {Path.GetFileName(path)}.");
-        }
-        catch (Exception e) when (e is IOException or KernelException or ModelException or UnauthorizedAccessException)
-        {
-            ShowMessage($"Export failed: {e.Message}");
+            ShowMessage(message);
         }
     }
 
@@ -480,6 +696,14 @@ public sealed class MainWindow : Window
             if (tool == "measure")
             {
                 OpenMeasure();
+            }
+            else if (tool == "export")
+            {
+                _ = ExportDialog();
+            }
+            else if (tool == "shortcuts")
+            {
+                _ = Dialogs.Shortcuts(this, _shortcuts);
             }
             else if (tool is not null)
             {
@@ -999,6 +1223,8 @@ public sealed class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _watcher?.Dispose();
+        _autosave.Stop();
+        DropRecovery();
         base.OnClosed(e);
     }
 }

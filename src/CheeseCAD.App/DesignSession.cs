@@ -82,6 +82,9 @@ public sealed class DesignSession
         _ = RebuildAsync();
     }
 
+    /// <summary>Marks the document as having unsaved changes (e.g. recovered work).</summary>
+    public void MarkDirty() => SetDirty(true);
+
     public void Undo()
     {
         if (Document.CanUndo)
