@@ -26,6 +26,9 @@ public abstract class Feature
     public abstract string DisplayType { get; }
 
     public abstract ModelState Execute(FeatureContext context, ModelState state);
+
+    /// <summary>Anything outside the feature's definition that changes its result (part of the cache key).</summary>
+    internal virtual string? CacheContext => null;
 }
 
 /// <summary>What a feature gets while executing.</summary>

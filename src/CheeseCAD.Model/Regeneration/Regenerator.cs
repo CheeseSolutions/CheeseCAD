@@ -26,7 +26,7 @@ public sealed record RegenResult(ModelState State, IReadOnlyList<FeatureStatus> 
     public IEnumerable<FeatureStatus> Errors => Features.Where(f => f.State == FeatureState.Error);
     public bool HasErrors => Errors.Any();
 
-    /// <summary>The model state after the feature with id <paramref name="featureId"/>.</summary>
+    /// <summary>The model state after the feature with id the feature.</summary>
     internal IReadOnlyDictionary<string, ModelState> StatesAfter { get; init; } = new Dictionary<string, ModelState>();
 
     public ModelState StateAfter(string featureId) =>
@@ -108,6 +108,7 @@ public sealed class Regenerator
     {
         var text = new StringBuilder(previous).Append('\n');
         text.Append(JsonSerializer.Serialize(feature, DocumentJson.Options)).Append('\n');
+        text.Append(feature.CacheContext).Append('\n');
         foreach (var name in FeatureRegistry.Dependencies(feature).Order(StringComparer.Ordinal))
         {
             var value = parameters.All.TryGetValue(name, out var q) ? q.ToString() + q.Value.ToString("R", CultureInfo.InvariantCulture) : "?";

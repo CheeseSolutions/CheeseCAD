@@ -6,6 +6,7 @@ using CheeseCAD.Model.Features;
 using CheeseCAD.Model.References;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Model.Sketching;
+using CheeseCAD.Scripting;
 
 namespace CheeseCAD.Api;
 
@@ -28,7 +29,11 @@ public sealed class Design
 {
     public Design() : this(new Document()) { }
 
-    public Design(Document document) => Document = document;
+    public Design(Document document)
+    {
+        Document = document;
+        RoslynScriptHost.Install();
+    }
 
     /// <summary>Opens a saved design to inspect or extend it.</summary>
     public static Design Open(string path) => new(Document.Load(path));
@@ -186,6 +191,32 @@ public sealed class Design
         feature.OffsetY = y ?? 0;
         feature.OffsetZ = z ?? 0;
         return new(Root.Add(feature));
+    }
+
+    /// <summary>
+    /// A script feature: C# code that builds shapes and passes them to <c>Add(...)</c>.
+    /// Inputs declared in the code (<c>Length("width", 20)</c>) can be set with
+    /// <paramref name="inputs"/>, e.g. <c>new() { ["width"] = "pcb_w + 4 mm" }</c>, and edited
+    /// later in the app. Code added here is trusted (you wrote it).
+    /// </summary>
+    public FeatureRef Script(string code, Operation operation = Operation.NewBody, Dictionary<string, Expr>? inputs = null)
+    {
+        RoslynScriptHost.Install();
+        ScriptRuntime.Trust(code);
+        return new(Root.Add(new ScriptFeature { Code = code, Operation = operation.ToModel(), Inputs = inputs ?? [] }));
+    }
+
+    /// <summary>
+    /// Lets the scripts of an opened design run. Scripts are code with full access to your
+    /// machine: only trust designs from people you trust.
+    /// </summary>
+    public void TrustScripts()
+    {
+        RoslynScriptHost.Install();
+        foreach (var script in ScriptRuntime.Untrusted(Document))
+        {
+            ScriptRuntime.Trust(script.Code);
+        }
     }
 
     // ---------------------------------------------------------------- results

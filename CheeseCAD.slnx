@@ -6,10 +6,12 @@
     <Project Path="src/CheeseCAD.Kernel/CheeseCAD.Kernel.csproj" />
     <Project Path="src/CheeseCAD.Model/CheeseCAD.Model.csproj" />
     <Project Path="src/CheeseCAD.Rendering/CheeseCAD.Rendering.csproj" />
+    <Project Path="src/CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />
     <Project Path="src/CheeseCAD.Sketch/CheeseCAD.Sketch.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CheeseCAD.Api.Tests/CheeseCAD.Api.Tests.csproj" />
+    <Project Path="tests/CheeseCAD.App.Tests/CheeseCAD.App.Tests.csproj" />
     <Project Path="tests/CheeseCAD.Kernel.Tests/CheeseCAD.Kernel.Tests.csproj" />
     <Project Path="tests/CheeseCAD.Model.Tests/CheeseCAD.Model.Tests.csproj" />
     <Project Path="tests/CheeseCAD.Sketch.Tests/CheeseCAD.Sketch.Tests.csproj" />

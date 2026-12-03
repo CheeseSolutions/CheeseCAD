@@ -76,6 +76,8 @@ public sealed class MainWindow : Window
             Margin = new Thickness(0, 8, 8, 0),
         };
 
+        Scripting.RoslynScriptHost.Install();
+        ScriptRuntime.TrustHashes(_settings.TrustedScripts);
         _session = new DesignSession(new Document(), null);
         Content = BuildLayout();
         WireEvents();
@@ -83,7 +85,11 @@ public sealed class MainWindow : Window
         _viewport.SetOrthographic(_settings.Orthographic);
         _autosave.Tick += (_, _) => Autosave();
         RestartAutosave();
-        Opened += (_, _) => _ = OfferRecovery();
+        Opened += async (_, _) =>
+        {
+            await AskToTrustScripts();
+            await OfferRecovery();
+        };
 
         if (path is not null)
         {
@@ -265,6 +271,8 @@ public sealed class MainWindow : Window
                 Item("_Mirror…", () => Create("mirror"), null, canCreate),
                 new Separator(),
                 Item("Offset _plane…", () => Create("plane"), null, canCreate),
+                new Separator(),
+                Item("_Script…", () => Create("script"), null, canCreate),
             },
         };
         menu = "Inspect";
@@ -347,6 +355,10 @@ public sealed class MainWindow : Window
         UpdateTitle();
         Watch();
         _ = session.RebuildAsync();
+        if (IsVisible)
+        {
+            _ = AskToTrustScripts();
+        }
     }
 
     private void Open(string path)
@@ -558,6 +570,7 @@ public sealed class MainWindow : Window
         try
         {
             _session.Reload();
+            _ = AskToTrustScripts();
             if (!quiet)
             {
                 ShowMessage("Reloaded from disk.");
@@ -972,6 +985,7 @@ public sealed class MainWindow : Window
         _panelTool = null;
         _viewport.Tool = null;
         _panelHost.Children.Clear();
+        RememberTrustedScripts();
         UpdateScene();
         SelectionChanged();
         RefreshCommands();
@@ -1106,13 +1120,74 @@ public sealed class MainWindow : Window
             case "mirror":
                 feature = new MirrorFeature { Bodies = bodies, Plane = PlaneRef.YZ };
                 break;
+            case "script":
+                feature = new ScriptFeature { Code = ScriptTemplate, Operation = _session.Bodies.Count > 0 ? FeatureOperation.Join : FeatureOperation.NewBody };
+                ScriptRuntime.Trust(ScriptTemplate);
+                break;
             case "plane":
                 feature = new OffsetPlaneFeature { Base = SelectedPlanarFace() ?? PlaneRef.XY, Offset = 10 };
                 break;
             default:
                 return;
         }
-        OpenTool(new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool));
+        var dialog = new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool);
+        OpenTool(dialog);
+        if (feature is ScriptFeature)
+        {
+            dialog.OpenEditor();
+        }
+    }
+
+    private const string ScriptTemplate = """
+        // Build shapes and Add(...) them. Inputs like Length("size", 20) show up in the
+        // feature dialog, where they can use the design's parameters.
+        var size = Length("size", 10);
+        var count = Count("count", 4);
+        for (var i = 0; i < count; i++)
+        {
+            var angle = 2 * PI * i / count;
+            Add(Shape.Cylinder(V(30 * Cos(angle), 30 * Sin(angle), 0), V(0, 0, 1), size / 2, size));
+        }
+        """;
+
+    /// <summary>Remembers the scripts of the open design that are trusted now (so they run next time too).</summary>
+    private void RememberTrustedScripts()
+    {
+        var hashes = _session.Document.Root.Features.OfType<ScriptFeature>()
+            .Where(s => ScriptRuntime.IsTrusted(s.Code))
+            .Select(s => ScriptRuntime.Hash(s.Code))
+            .Where(h => !_settings.TrustedScripts.Contains(h))
+            .ToList();
+        if (hashes.Count > 0)
+        {
+            _settings.TrustedScripts.UnionWith(hashes);
+            _settings.Save();
+        }
+    }
+
+    /// <summary>Asks before running a design's scripts that this user hasn't allowed yet.</summary>
+    private async Task AskToTrustScripts()
+    {
+        var session = _session;
+        var untrusted = ScriptRuntime.Untrusted(session.Document);
+        if (untrusted.Count == 0)
+        {
+            return;
+        }
+        var names = string.Join(", ", untrusted.Select(s => s.Name));
+        var answer = await Dialogs.Ask(this, "Run scripts?",
+            $"This design contains script features ({names}): C# code that runs with your permissions and can do anything you can. " +
+            "Only allow it if you trust where the design came from. Until then those features stay red.",
+            "Don't run", "Allow scripts");
+        if (answer == "Allow scripts" && session == _session)
+        {
+            foreach (var script in untrusted)
+            {
+                ScriptRuntime.Trust(script.Code);
+            }
+            RememberTrustedScripts();
+            _ = session.RebuildAsync();
+        }
     }
 
     private void RefreshCommands()

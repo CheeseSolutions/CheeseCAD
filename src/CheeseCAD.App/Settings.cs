@@ -36,6 +36,9 @@ public sealed class Settings
     /// </summary>
     public Dictionary<string, string> Shortcuts { get; set; } = [];
 
+    /// <summary>SHA-256 hashes of script code allowed to run (written here, or allowed when a design was opened).</summary>
+    public HashSet<string> TrustedScripts { get; set; } = [];
+
     public static string Directory
     {
         get

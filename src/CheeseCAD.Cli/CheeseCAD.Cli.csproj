@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
+    <ProjectReference Include="../CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />
   </ItemGroup>
 </Project>

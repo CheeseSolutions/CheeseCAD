@@ -2,6 +2,7 @@ using System.Globalization;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
+using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.Regeneration;
 
@@ -24,6 +25,7 @@ internal static class Program
           -p, --param name=value   Override a parameter for this run (e.g. -p wall=3mm -p "w=pcb_w + 10")
           -o, --output path        Output file; the extension selects the format. Repeatable.
           --quality q              Mesh quality for STL/3MF (default: normal)
+          --trust-scripts          Run the design's script features (C# code: only for designs you trust)
 
         Scripts: write a C# file with `#:project path/to/CheeseCAD.Api.csproj` and run it
         with `dotnet run script.cs` (see examples/).
@@ -31,6 +33,7 @@ internal static class Program
 
     public static int Main(string[] args)
     {
+        Scripting.RoslynScriptHost.Install();
         try
         {
             return args switch
@@ -57,7 +60,7 @@ internal static class Program
         return code;
     }
 
-    private sealed record Options(Dictionary<string, Expr> Parameters, List<string> Outputs, MeshQuality Quality);
+    private sealed record Options(Dictionary<string, Expr> Parameters, List<string> Outputs, MeshQuality Quality, bool TrustScripts = false);
 
     private static Options ParseOptions(string[] args)
     {
@@ -73,6 +76,9 @@ internal static class Program
                     break;
                 case "-o" or "--output":
                     options.Outputs.Add(Next());
+                    break;
+                case "--trust-scripts":
+                    options = options with { TrustScripts = true };
                     break;
                 case "--quality":
                     options = options with { Quality = MeshQuality.Named(Next()) };
@@ -97,6 +103,18 @@ internal static class Program
     private static RegenResult Regenerate(Document document, Options options, out ParameterValues values)
     {
         values = document.EvaluateParameters(options.Parameters);
+        var untrusted = ScriptRuntime.Untrusted(document);
+        if (options.TrustScripts)
+        {
+            foreach (var script in untrusted)
+            {
+                ScriptRuntime.Trust(script.Code);
+            }
+        }
+        else if (untrusted.Count > 0)
+        {
+            Console.Error.WriteLine($"note: {untrusted.Count} script feature(s) not run; pass --trust-scripts if you trust this design.");
+        }
         return document.Regenerate(options.Parameters);
     }
 

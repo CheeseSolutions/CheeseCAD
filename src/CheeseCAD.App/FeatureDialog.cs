@@ -110,6 +110,7 @@ public sealed class FeatureDialog : IPanelTool
     private bool _refreshing;
     private bool _closedAlready;
     private string? _lastError;
+    private ScriptEditorWindow? _editor;
 
     private sealed record Row(Control Control, Func<bool>? Visible, Action Refresh);
 
@@ -272,7 +273,13 @@ public sealed class FeatureDialog : IPanelTool
         {
             return;
         }
+        if (_editor is not null && _feature is ScriptFeature script)
+        {
+            script.Code = _editor.Code;
+            ScriptRuntime.Trust(script.Code);
+        }
         _closedAlready = true;
+        _editor?.Close();
         _session.Document.Root.Marker = _baseMarker;
         _session.CommitSince($"{(_isNew ? "Create" : "Edit")} {_feature.Name}", _snapshot);
         Close();
@@ -285,6 +292,7 @@ public sealed class FeatureDialog : IPanelTool
             return;
         }
         _closedAlready = true;
+        _editor?.Close();
         _session.Revert(_snapshot, _wasDirty);
         Close();
     }
@@ -343,6 +351,7 @@ public sealed class FeatureDialog : IPanelTool
         _error.IsVisible = _lastError is not null && !Picking;
         _error.Foreground = _session.Result?.Features.FirstOrDefault(f => f.FeatureId == _feature.Id)?.State == FeatureState.Warning
             ? Ui.WarningBrush : Ui.ErrorBrush;
+        _editor?.ShowResult(_error.IsVisible ? _lastError : null);
         UpdateRegions();
         UpdateHighlights();
         UpdateHandles();
@@ -976,6 +985,112 @@ public sealed class FeatureDialog : IPanelTool
         }
     }
 
+    // ---------------------------------------------------------------- scripts
+
+    /// <summary>Opens the code editor (one per dialog).</summary>
+    public void OpenEditor()
+    {
+        if (_feature is not ScriptFeature script)
+        {
+            return;
+        }
+        if (_editor is not null)
+        {
+            _editor.Activate();
+            return;
+        }
+        ScriptServices.Warm();
+        _editor = new ScriptEditorWindow(script.Name, script.Code, code =>
+        {
+            if (_closedAlready)
+            {
+                return;
+            }
+            // Code written here is the user's own: trust it.
+            ScriptRuntime.Trust(code);
+            script.Code = code;
+            Changed();
+        });
+        _editor.Closed += (_, _) => _editor = null;
+        if (TopLevel.GetTopLevel(Panel) is Window owner)
+        {
+            _editor.Show(owner);
+        }
+        else
+        {
+            _editor.Show();
+        }
+    }
+
+    /// <summary>A row per input the code declares; rebuilt when the declarations change.</summary>
+    private void ScriptInputRows(ScriptFeature script)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var shown = "";
+        var header = new TextBlock { Text = "Inputs (blank = default)", FontSize = 11, Foreground = Ui.HeaderBrush };
+        _all.Add(new Row(header, () => script.DeclaredInputs().Count > 0, () => { }));
+        _rows.Children.Add(header);
+        _all.Add(new Row(panel, null, () =>
+        {
+            var declared = script.DeclaredInputs();
+            var key = string.Join("|", declared);
+            if (key == shown)
+            {
+                return;
+            }
+            shown = key;
+            panel.Children.Clear();
+            foreach (var input in declared)
+            {
+                var unit = input.Kind switch { ValueKind.Length => " mm", ValueKind.Angle => "°", _ => "" };
+                var box = new TextBox
+                {
+                    FontSize = 12,
+                    Text = script.Inputs.TryGetValue(input.Name, out var value) ? value.Text : "",
+                    PlaceholderText = $"{Ui.Mm(input.Default)}{unit}",
+                };
+                void Commit()
+                {
+                    var text = box.Text?.Trim() ?? "";
+                    var current = script.Inputs.TryGetValue(input.Name, out var v) ? v.Text : "";
+                    if (text == current)
+                    {
+                        return;
+                    }
+                    if (text.Length == 0)
+                    {
+                        script.Inputs.Remove(input.Name);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            _ = new Expr(text).Parsed;
+                        }
+                        catch (ExpressionException)
+                        {
+                            box.BorderBrush = Ui.ErrorBrush;
+                            return;
+                        }
+                        script.Inputs[input.Name] = text;
+                    }
+                    box.BorderBrush = null;
+                    Changed();
+                }
+                box.LostFocus += (_, _) => Commit();
+                box.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        Commit();
+                    }
+                };
+                panel.Children.Add(Labelled(input.Name, box));
+            }
+        }));
+        _rows.Children.Add(panel);
+    }
+
     // ---------------------------------------------------------------- per-feature fields
 
     private static readonly (string, PlaneRef)[] OriginPlanes = [("XY plane", PlaneRef.XY), ("XZ plane", PlaneRef.XZ), ("YZ plane", PlaneRef.YZ)];
@@ -1163,6 +1278,13 @@ public sealed class FeatureDialog : IPanelTool
                 ExprRow("Move X", () => f.OffsetX, v => f.OffsetX = v);
                 ExprRow("Move Y", () => f.OffsetY, v => f.OffsetY = v);
                 ExprRow("Move Z", () => f.OffsetZ, v => f.OffsetZ = v);
+                break;
+            case ScriptFeature f:
+                var edit = new Button { Content = "Edit code…", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+                edit.Click += (_, _) => OpenEditor();
+                Add("Code", edit, null, () => { });
+                EnumRow("Operation", () => f.Operation, v => f.Operation = v, options: SolidOperations);
+                ScriptInputRows(f);
                 break;
             case MirrorFeature f:
                 SelectorRow(BodySelector("Bodies", f.Bodies));
