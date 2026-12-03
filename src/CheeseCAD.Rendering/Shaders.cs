@@ -33,7 +33,10 @@ internal static class Shaders
         uniform vec2 uHalfViewport;
         uniform float uWidth;
         uniform float uDepthBias;
+        uniform int uPickMode;
         out vec3 vNormal;
+        out float vAcross;
+        out vec3 vWorld;
         flat out uint vId;
         void main() {
             vec4 c0 = uViewProjection * vec4(aP0, 1.0);
@@ -43,20 +46,25 @@ internal static class Shaders
             vec2 d = s1 - s0;
             float len = length(d);
             vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
-            vec2 offset = vec2(-dir.y, dir.x) * aCorner.y * uWidth * 0.5;
-            // Extend past the ends (round-ish joints) and give points their size.
+            // One extra pixel each side for the anti-aliased fringe (not in pick mode:
+            // ids must stay crisp).
+            float half = uWidth * 0.5 + (uPickMode != 0 ? 0.0 : 1.0);
+            vec2 offset = vec2(-dir.y, dir.x) * aCorner.y * half;
             offset += dir * (aCorner.x * 2.0 - 1.0) * uWidth * 0.5;
             vec4 c = mix(c0, c1, aCorner.x);
             c.xy += offset / uHalfViewport * c.w;
             c.z -= uDepthBias * c.w;
             gl_Position = c;
             vNormal = vec3(0.0, 0.0, 1.0);
+            vAcross = aCorner.y * half;
+            vWorld = mix(aP0, aP1, aCorner.x);
             vId = aId;
         }
         """;
 
     public static string PickOrColorFragment(bool lit) => $$"""
         in vec3 vNormal;
+        {{(lit ? "" : "in float vAcross;\n        in vec3 vWorld;\n        uniform float uWidth;\n        uniform vec4 uFade;")}}
         flat in uint vId;
         out vec4 fragColor;
         uniform vec3 uColor;
@@ -74,7 +82,18 @@ internal static class Shaders
             float key = abs(n.z);
             float fill = max(dot(n, normalize(vec3(-0.5, 0.7, 0.4))), 0.0);
             fragColor = vec4(uColor * (0.30 + 0.55 * key + 0.20 * fill), 1.0);
-            """ : "fragColor = vec4(uColor, 1.0);")}}
+            """ : """
+            // Coverage of a uWidth-wide line at this distance from its centre.
+            float alpha = clamp(uWidth * 0.5 + 0.5 - abs(vAcross), 0.0, 1.0);
+            // Optional fade with distance from a centre (xyz, radius in w), for the grid.
+            if (uFade.w > 0.0) {
+                alpha *= clamp(1.0 - length(vWorld - uFade.xyz) / uFade.w, 0.0, 1.0);
+            }
+            if (alpha <= 0.0) {
+                discard;
+            }
+            fragColor = vec4(uColor, alpha);
+            """)}}
         }
         """;
 }

@@ -389,6 +389,10 @@ public sealed class MainWindow : Window
     /// </summary>
     private void SimulateClicks()
     {
+        if (!_simulated && Environment.GetEnvironmentVariable("CHEESECAD_SPIN") is not null)
+        {
+            _viewport.StartSpinIfRequested();
+        }
         if (_simulated || Environment.GetEnvironmentVariable("CHEESECAD_CLICKS") is not { } clicks)
         {
             return;

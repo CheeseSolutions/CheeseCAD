@@ -63,6 +63,32 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     public OrbitCamera Camera { get; } = new();
 
+    /// <summary>
+    /// Developer aid: CHEESECAD_SPIN=1 orbits and zooms continuously while hovering the
+    /// centre, to reproduce rendering problems without input automation.
+    /// </summary>
+    private bool _spinning;
+
+    public void StartSpinIfRequested()
+    {
+        if (_spinning || Environment.GetEnvironmentVariable("CHEESECAD_SPIN") is null)
+        {
+            return;
+        }
+        _spinning = true;
+        var start = DateTime.UtcNow;
+        var distance = Camera.Distance;
+        DispatcherTimer.Run(() =>
+        {
+            var t = (float)(DateTime.UtcNow - start).TotalSeconds;
+            Camera.Orbit(0.03f, 0);
+            Camera.Distance = distance * (1 + 0.4f * MathF.Sin(t * 3));
+            _hoverRequest = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            Changed();
+            return true;
+        }, TimeSpan.FromMilliseconds(8));
+    }
+
     public PickFilter Filter { get; set; } = PickFilter.All;
 
     /// <summary>Raised once GL is up, with a description of the GL implementation.</summary>
@@ -216,7 +242,29 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     private double Scaling => Avalonia.Controls.TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
 
+    private int _renderFailures;
+
     protected override void OnOpenGlRender(GlInterface gl, int fb)
+    {
+        try
+        {
+            RenderFrame(gl, fb);
+        }
+        catch (Exception e)
+        {
+            // An exception here would silently leave an empty frame; report it once in a while.
+            if (_renderFailures++ % 100 == 0)
+            {
+                Console.Error.WriteLine($"Viewport render failed ({_renderFailures}x): {e}");
+            }
+        }
+        if (Environment.GetEnvironmentVariable("CHEESECAD_GL_DEBUG") is not null && gl.GetError() is var error and not 0)
+        {
+            Console.Error.WriteLine($"GL error 0x{error:X}");
+        }
+    }
+
+    private void RenderFrame(GlInterface gl, int fb)
     {
         if (_renderer is null)
         {

@@ -64,6 +64,8 @@ public sealed class SceneRenderer : IDisposable
     private uint _pickDepth;
     private (int W, int H) _pickSize;
     private int _gridSegments;
+    private Vector3 _gridCenter;
+    private float _gridRadius;
     private int _gridAxisStart;
 
     public SceneRenderer(GL gl)
@@ -139,9 +141,11 @@ public sealed class SceneRenderer : IDisposable
         if (ShowGrid && _gridSegments > 0)
         {
             _gl.DepthMask(false);
-            DrawSegments(frame, _gridBuffer, null, 0, _gridAxisStart, 1, GridColor);
-            DrawSegments(frame, _gridBuffer, null, _gridAxisStart, 1, 1.5f, new Vector3(0.75f, 0.25f, 0.25f));
-            DrawSegments(frame, _gridBuffer, null, _gridAxisStart + 1, 1, 1.5f, new Vector3(0.30f, 0.65f, 0.30f));
+            // Fade out towards the rim so the far, dense lines don't shimmer.
+            var fade = new Vector4(_gridCenter, _gridRadius);
+            DrawSegments(frame, _gridBuffer, null, 0, _gridAxisStart, 1, GridColor, fade: fade);
+            DrawSegments(frame, _gridBuffer, null, _gridAxisStart, 1, 1.5f, new Vector3(0.75f, 0.25f, 0.25f), fade: fade);
+            DrawSegments(frame, _gridBuffer, null, _gridAxisStart + 1, 1, 1.5f, new Vector3(0.30f, 0.65f, 0.30f), fade: fade);
             _gl.DepthMask(true);
         }
 
@@ -397,13 +401,19 @@ public sealed class SceneRenderer : IDisposable
 
     /// <summary>Draws segments (or points, stored as zero-length segments) as screen-space quads.</summary>
     private unsafe void DrawSegments(Frame frame, uint segments, uint? ids, int first, int count, float width, Vector3 color,
-        float depthBias = 0, uint? pick = null)
+        float depthBias = 0, uint? pick = null, Vector4 fade = default)
     {
         if (count <= 0)
         {
             return;
         }
         _lines.Use();
+        _gl.Uniform4(_lines.Location("uFade"), fade.X, fade.Y, fade.Z, fade.W);
+        if (pick is null)
+        {
+            _gl.Enable(EnableCap.Blend);
+            _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        }
         _lines.Matrix("uViewProjection", frame.ViewProjection);
         _lines.Vector("uColor", color);
         _lines.Float("uWidth", width * PixelScale);
@@ -440,6 +450,7 @@ public sealed class SceneRenderer : IDisposable
             _gl.VertexAttribI4(3, 0u, 0u, 0u, 0u);
         }
         _gl.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, (uint)count);
+        _gl.Disable(EnableCap.Blend);
     }
 
     // ---------------------------------------------------------------- grid
@@ -465,6 +476,8 @@ public sealed class SceneRenderer : IDisposable
         data.AddRange([-r, 0, 0, r, 0, 0]);
         data.AddRange([0, -r, 0, 0, r, 0]);
         _gridSegments = data.Count / 6;
+        _gridCenter = Vector3.Zero;
+        _gridRadius = r;
         Upload(_gridBuffer, data, BufferUsageARB.StaticDraw);
     }
 
