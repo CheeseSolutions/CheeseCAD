@@ -27,7 +27,12 @@ public enum SketchTool
     CenterRectangle,
     Circle,
     Arc,
+    ThreePointArc,
+    TangentArc,
     Point,
+    Fillet,
+    Trim,
+    Extend,
 }
 
 public enum ConstraintCommand
@@ -62,7 +67,7 @@ public sealed record SnapResult(Vec2 Position, string? PointRef = null, string? 
 /// the document, and is checked by solving first: changes that would over-constrain
 /// the sketch are refused with a message.
 /// </summary>
-public sealed class SketchEditor
+public sealed partial class SketchEditor
 {
     private const double PickPixels = 8;
     private const double AngleSnap = 2.5 * Math.PI / 180;
@@ -158,7 +163,18 @@ public sealed class SketchEditor
             1 => "Arc: click the start point.",
             _ => "Arc: click the end point (counter-clockwise).",
         },
+        SketchTool.ThreePointArc => _clicks.Count switch
+        {
+            0 => "3-point arc: click the start point.",
+            1 => "3-point arc: click the end point.",
+            _ => "3-point arc: click a point the arc passes through.",
+        },
+        SketchTool.TangentArc => _clicks.Count == 0 ? "Tangent arc: click the end of a line or arc." : "Tangent arc: click the end point.",
         SketchTool.Point => "Point: click to place.",
+        SketchTool.Fillet => "Fillet: click a corner where two lines meet.",
+        SketchTool.Trim => "Trim: click the piece of a curve to remove (between intersections).",
+        SketchTool.Extend => "Extend: click a line near the end to extend to the next curve.",
+        _ when Lasso => "Select (lasso): click; drag on empty space to lasso; Tab cycles overlapping items.",
         _ => "Select: click or box-select; drag to move; Tab cycles overlapping items.",
     };
 
@@ -210,11 +226,26 @@ public sealed class SketchEditor
             Changed?.Invoke();
             return;
         }
-        if (_boxStart is null)
+        if (_boxStart is null && _lassoPath is null)
         {
             UpdateCandidates(p);
         }
-        if (_tool != SketchTool.Select)
+        if (_lassoPath is { } path && (path.Count == 0 || (path[^1] - p).Length > 2 * pixel))
+        {
+            path.Add(p);
+        }
+        if (_tool is SketchTool.Trim or SketchTool.Extend or SketchTool.Fillet)
+        {
+            // These act on existing geometry: show what a click would do.
+            Snap = null;
+            Preview = _tool switch
+            {
+                SketchTool.Trim => TrimPlan(p) is { } plan ? [plan.Removed] : [],
+                SketchTool.Extend => ExtendPlan(p) is { } ext ? [new LineCurve(ext.From, ext.To)] : [],
+                _ => FilletPlan(p, null) is { } fillet ? [fillet.Arc] : [],
+            };
+        }
+        else if (_tool != SketchTool.Select)
         {
             Snap = SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null);
             Preview = BuildPreview(Snap.Position);
@@ -225,10 +256,20 @@ public sealed class SketchEditor
     public void PointerPressed(Vec2 p, double pixel, bool additive)
     {
         PointerMoved(p, pixel);
-        if (_tool != SketchTool.Select)
+        switch (_tool)
         {
-            Click(Snap ?? new SnapResult(p));
-            return;
+            case SketchTool.Trim:
+                Trim(p);
+                return;
+            case SketchTool.Extend:
+                Extend(p);
+                return;
+            case SketchTool.Fillet:
+                Fillet(p);
+                return;
+            case not SketchTool.Select:
+                Click(Snap ?? new SnapResult(p));
+                return;
         }
         if (Hovered is { Kind: SketchItemKind.Point or SketchItemKind.Curve } item && item.Ref is not ("origin" or "x-axis" or "y-axis"))
         {
@@ -238,6 +279,10 @@ public sealed class SketchEditor
         {
             // Constraints, the origin and the axes: selectable, not draggable.
             _clickItem = fixedItem;
+        }
+        else if (Lasso)
+        {
+            _lassoPath = [p];
         }
         else
         {
@@ -265,6 +310,21 @@ public sealed class SketchEditor
         {
             _clickItem = null;
             SelectClicked(clicked, additive);
+            return;
+        }
+        if (_lassoPath is { } path)
+        {
+            _lassoPath = null;
+            if (path.Count >= 3)
+            {
+                LassoSelect(path, additive);
+            }
+            else
+            {
+                SelectClicked(null, additive);
+            }
+            UpdateCandidates(p);
+            Changed?.Invoke();
             return;
         }
         if (_boxStart is { } start)
@@ -300,6 +360,9 @@ public sealed class SketchEditor
     /// <summary>Esc: cancels the tool's current step, then the tool, then the selection.</summary>
     public void Cancel()
     {
+        _lassoPath = null;
+        _boxStart = null;
+        _clickItem = null;
         if (_drag is not null)
         {
             _drag = null;
@@ -564,8 +627,19 @@ public sealed class SketchEditor
         }
         _clicks.Add(p);
         _snaps.Add(snap);
+        Message = null;
         switch (_tool)
         {
+            case SketchTool.ThreePointArc when _clicks.Count == 3:
+                CreateThreePointArc();
+                break;
+            case SketchTool.TangentArc when _clicks.Count == 1 && TangentStart(snap.Position) is null:
+                Message = "Tangent arc: start on the end of a line or arc.";
+                ResetTool();
+                break;
+            case SketchTool.TangentArc when _clicks.Count == 2:
+                CreateTangentArc();
+                break;
             case SketchTool.Point:
                 CreatePoint();
                 break;
@@ -582,7 +656,7 @@ public sealed class SketchEditor
                 CreateArc();
                 break;
         }
-        Message = Hint;
+        Message ??= Hint;
         Preview = BuildPreview(p);
         Changed?.Invoke();
     }
@@ -611,6 +685,12 @@ public sealed class SketchEditor
                 var a0 = Math.Atan2(_clicks[1].Y - a.Y, _clicks[1].X - a.X);
                 var a1 = Math.Atan2(p.Y - a.Y, p.X - a.X);
                 return r > 0 ? [new ArcCurve(a, r, a0, a0 + Normalize(a1 - a0))] : [];
+            case SketchTool.ThreePointArc when _clicks.Count == 1:
+                return [new LineCurve(a, p)];
+            case SketchTool.ThreePointArc when _clicks.Count == 2:
+                return ThreePointArc(_clicks[0], _clicks[1], p) is { } arc ? [arc.Arc] : [new LineCurve(_clicks[0], _clicks[1])];
+            case SketchTool.TangentArc when TangentStart(a) is { } start:
+                return TangentArcTo(start.Position, start.Direction, p) is { } tangent ? [tangent.Arc] : [new LineCurve(a, p)];
             default:
                 return [];
         }
@@ -1050,7 +1130,8 @@ public sealed class SketchEditor
     /// Builds a change on copies of the entity and constraint lists, solves the result and
     /// commits it as one transaction unless it over-constrains the sketch.
     /// </summary>
-    private bool Change(string name, Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> build)
+    /// <param name="parameter">A document parameter the change introduces (name, expression).</param>
+    private bool Change(string name, Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> build, (string Name, string Expression)? parameter = null)
     {
         var feature = Feature;
         var entities = feature.Entities.ToList();
@@ -1059,9 +1140,12 @@ public sealed class SketchEditor
         SketchSolution solution;
         try
         {
-            solution = SketchSolver.Solve(entities, constraints, _parameters());
+            var values = parameter is { } added
+                ? ParameterEvaluator.Evaluate([.. _document.Parameters, new Parameter { Name = added.Name, Expression = added.Expression }])
+                : _parameters();
+            solution = SketchSolver.Solve(entities, constraints, values);
         }
-        catch (ModelException e)
+        catch (Exception e) when (e is ModelException or ExpressionException)
         {
             Message = e.Message;
             Changed?.Invoke();
@@ -1090,6 +1174,10 @@ public sealed class SketchEditor
         var before = Solution;
         _commit(name, () =>
         {
+            if (parameter is { } added)
+            {
+                _document.SetParameter(added.Name, added.Expression);
+            }
             var f = Feature;
             f.Entities = entities;
             f.Constraints = constraints;

@@ -1,0 +1,309 @@
+using CheeseCAD.Kernel;
+using CheeseCAD.Model.Features;
+using CheeseCAD.Model.Sketching;
+using CheeseCAD.Model.Sketching.Editing;
+
+namespace CheeseCAD.Model.Tests;
+
+public sealed class SketchToolTests
+{
+    private const double Pixel = 0.1;
+    private const double Tolerance = 1e-5;
+
+    private static (Document Doc, SketchEditor Editor) NewSketch()
+    {
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        return (doc, new SketchEditor(doc, sketch.Id));
+    }
+
+    private static void Click(SketchEditor editor, double x, double y)
+    {
+        editor.PointerPressed(new Vec2(x, y), Pixel, false);
+        editor.PointerReleased(new Vec2(x, y), Pixel, false);
+    }
+
+    private static void Line(SketchEditor editor, double x0, double y0, double x1, double y1)
+    {
+        editor.Tool = SketchTool.Line;
+        Click(editor, x0, y0);
+        Click(editor, x1, y1);
+        editor.Finish();
+    }
+
+    private static void Rectangle(SketchEditor editor, double x0, double y0, double x1, double y1)
+    {
+        editor.Tool = SketchTool.Rectangle;
+        Click(editor, x0, y0);
+        Click(editor, x1, y1);
+    }
+
+    private static void Select(SketchEditor editor, params string[] curves)
+    {
+        editor.Tool = SketchTool.Select;
+        foreach (var id in curves)
+        {
+            editor.SelectCandidate(new SketchItem(SketchItemKind.Curve, id), additive: true);
+        }
+    }
+
+    private static void Near(Vec2 expected, Vec2 actual)
+    {
+        Assert.Equal(expected.X, actual.X, Tolerance);
+        Assert.Equal(expected.Y, actual.Y, Tolerance);
+    }
+
+    private static T Curve<T>(SketchEditor editor, string id) where T : SketchCurve => Assert.IsType<T>(editor.Solution.Curves[id]);
+
+    [Fact]
+    public void Three_point_arc_passes_through_the_third_point()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.ThreePointArc;
+        Click(editor, 10, 0);
+        Click(editor, -10, 0);
+        Click(editor, 0, -10);   // below: the arc runs counter-clockwise from (-10, 0)
+
+        var arc = Curve<ArcCurve>(editor, "e1");
+        Near(Vec2.Zero, arc.Center);
+        Assert.Equal(10, arc.Radius, Tolerance);
+        Near(new Vec2(-10, 0), arc.Start);
+        Near(new Vec2(10, 0), arc.End);
+    }
+
+    [Fact]
+    public void Tangent_arc_continues_a_line()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 0, 0, 10, 0);
+        editor.Tool = SketchTool.TangentArc;
+        Click(editor, 10, 0);
+        Click(editor, 10, 10);
+
+        var arc = Curve<ArcCurve>(editor, "e2");
+        Near(new Vec2(10, 5), arc.Center);
+        Assert.Equal(5, arc.Radius, Tolerance);
+        Assert.Contains(editor.Feature.Constraints, c => c is TangentConstraint { A: "e1", B: "e2" });
+        Assert.True(editor.Solution.Succeeded);
+    }
+
+    [Fact]
+    public void Tangent_arc_needs_a_curve_end()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.TangentArc;
+        Click(editor, 5, 5);
+        Assert.Contains("end of a line or arc", editor.Message);
+        Assert.Empty(editor.Feature.Entities);
+    }
+
+    [Fact]
+    public void Fillet_rounds_a_rectangle_corner_with_a_radius_dimension()
+    {
+        var (_, editor) = NewSketch();
+        Rectangle(editor, 0, 0, 30, 20);
+        var dof = editor.Solution.DegreesOfFreedom;
+        string? requested = null;
+        editor.EditDimensionRequested += id => requested = id;
+        editor.Tool = SketchTool.Fillet;
+
+        Assert.True(editor.Fillet(new Vec2(30, 0), radius: 3));
+
+        var arc = Curve<ArcCurve>(editor, "e5");
+        Near(new Vec2(27, 3), arc.Center);
+        Assert.Equal(3, arc.Radius, Tolerance);
+        Near(new Vec2(27, 0), Curve<LineCurve>(editor, "e1").End);
+        Near(new Vec2(30, 3), Curve<LineCurve>(editor, "e2").Start);
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+        Assert.NotNull(requested);
+        Assert.True(editor.SetDimension(requested!, "5"));
+        Assert.Equal(5, Curve<ArcCurve>(editor, "e5").Radius, Tolerance);
+    }
+
+    [Fact]
+    public void Trim_shortens_a_line_to_the_crossing()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 0, 0, 20, 0);
+        Line(editor, 10, -5, 10, 5);
+        editor.Tool = SketchTool.Trim;
+
+        Assert.True(editor.Trim(new Vec2(15, 0)));
+
+        var line = Curve<LineCurve>(editor, "e1");
+        Near(new Vec2(10, 0), line.End);
+        Assert.Contains(editor.Feature.Constraints, c => c is PointOnConstraint { Point: "e1.end", Curve: "e2" });
+        Assert.True(editor.Solution.Succeeded);
+    }
+
+    [Fact]
+    public void Trim_between_two_crossings_splits_the_line()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 0, 10, 30, 10);
+        Line(editor, 10, 5, 10, 15);
+        Line(editor, 20, 5, 20, 15);
+
+        Assert.True(editor.Trim(new Vec2(15, 10)));
+
+        Near(new Vec2(10, 10), Curve<LineCurve>(editor, "e1").End);
+        var piece = Curve<LineCurve>(editor, "e4");
+        Near(new Vec2(20, 10), piece.Start);
+        Near(new Vec2(30, 10), piece.End);
+        Assert.True(editor.Solution.Succeeded);
+    }
+
+    [Fact]
+    public void Trim_turns_a_circle_into_an_arc_and_deletes_lone_curves()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 0, 0);
+        Click(editor, 10, 0.5);
+        Line(editor, -20, 3, 20, 3);
+        Line(editor, 40, 40, 50, 40);
+
+        Assert.True(editor.Trim(new Vec2(0, 10)));
+        var arc = Curve<ArcCurve>(editor, "e1");
+        Assert.True(arc.Start.Y > 0 && arc.End.Y > 0);
+        Assert.True(arc.Start.X < 0 && arc.End.X > 0);
+        // The bottom remains: the arc's mid point is below the line.
+        var mid = arc.StartAngle + (arc.EndAngle - arc.StartAngle) / 2;
+        Assert.True(Math.Sin(mid) < 0);
+
+        Assert.True(editor.Trim(new Vec2(45, 40)));
+        Assert.DoesNotContain(editor.Feature.Entities, e => e.Id == "e3");
+    }
+
+    [Fact]
+    public void Extend_reaches_the_next_curve()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 1, 1, 5, 1);
+        Line(editor, 10, -5, 10, 5);
+
+        Assert.True(editor.Extend(new Vec2(4.5, 1)));
+
+        Near(new Vec2(10, 1), Curve<LineCurve>(editor, "e1").End);
+        Assert.True(editor.Solution.Succeeded);
+    }
+
+    [Fact]
+    public void Offset_of_a_rectangle_is_a_joined_rectangle_driven_by_one_parameter()
+    {
+        var (doc, editor) = NewSketch();
+        Rectangle(editor, 0, 0, 30, 20);
+        Select(editor, "e1", "e2", "e3", "e4");
+        var dof = editor.Solution.DegreesOfFreedom;
+
+        var parameter = editor.Offset(2);
+
+        Assert.Equal("offset1", parameter);
+        Assert.Contains(doc.Parameters, p => p.Name == "offset1");
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+        Near(new Vec2(-2, -2), Curve<LineCurve>(editor, "e5").Start);
+        Near(new Vec2(32, 22), Curve<LineCurve>(editor, "e7").Start);
+
+        Assert.True(editor.SetParameter("offset1", "5 mm"));
+        Near(new Vec2(-5, -5), Curve<LineCurve>(editor, "e5").Start);
+        // The original is free to move (no dimensions); the offset follows it at 5.
+        Assert.Equal(Curve<LineCurve>(editor, "e1").End.X + 5, Curve<LineCurve>(editor, "e5").End.X, Tolerance);
+    }
+
+    [Fact]
+    public void Negative_offset_goes_inside()
+    {
+        var (_, editor) = NewSketch();
+        Rectangle(editor, 0, 0, 30, 20);
+        Select(editor, "e1", "e2", "e3", "e4");
+
+        Assert.NotNull(editor.Offset(-2));
+        Near(new Vec2(2, 2), Curve<LineCurve>(editor, "e5").Start);
+    }
+
+    [Fact]
+    public void Mirror_about_an_axis_makes_symmetric_copies()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 5, 5, 15, 8);
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 10, 20);
+        Click(editor, 12, 20);
+        Select(editor, "e1", "e2", "y-axis");
+
+        Assert.True(editor.Mirror());
+
+        var line = Curve<LineCurve>(editor, "e3");
+        Near(new Vec2(-5, 5), line.Start);
+        Near(new Vec2(-15, 8), line.End);
+        Near(new Vec2(-10, 20), Curve<CircleCurve>(editor, "e4").Center);
+        Assert.Equal(3, editor.Feature.Constraints.Count(c => c is SymmetricConstraint { About: "y-axis" }));
+
+        // The copies follow the originals.
+        editor.SelectCandidate(new SketchItem(SketchItemKind.Point, "e1.start"), additive: false);
+        editor.PointerMoved(new Vec2(5, 5), Pixel);
+        editor.PointerPressed(new Vec2(5, 5), Pixel, false);
+        editor.PointerMoved(new Vec2(6, 2), Pixel);
+        editor.PointerReleased(new Vec2(6, 2), Pixel, false);
+        Near(new Vec2(-6, 2), Curve<LineCurve>(editor, "e3").Start);
+    }
+
+    [Fact]
+    public void Mirror_needs_a_mirror_line()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 5, 5, 15, 8);
+        Select(editor, "e1");
+        Assert.False(editor.Mirror());
+        Assert.Contains("construction line or axis", editor.Message);
+    }
+
+    [Fact]
+    public void Projected_geometry_is_fixed()
+    {
+        var (_, editor) = NewSketch();
+        Assert.True(editor.Project([new LineCurve(new Vec2(1, 2), new Vec2(10, 12)), new CircleCurve(new Vec2(5, 5), 2)]));
+        Assert.Equal(0, editor.Solution.DegreesOfFreedom);
+        Assert.True(editor.Solution.IsFixed("e1"));
+        Assert.True(editor.Solution.IsFixed("e2"));
+    }
+
+    [Fact]
+    public void Lasso_selects_what_it_encloses()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 10, 10);
+        Click(editor, 12, 10);
+        Line(editor, 30, 30, 40, 30);
+        editor.Tool = SketchTool.Select;
+        editor.Lasso = true;
+
+        editor.PointerPressed(new Vec2(5, 5), Pixel, false);
+        foreach (var p in new[] { new Vec2(15, 5), new Vec2(15, 15), new Vec2(5, 15), new Vec2(5, 5.5) })
+        {
+            editor.PointerMoved(p, Pixel);
+        }
+        editor.PointerReleased(new Vec2(5, 5.5), Pixel, false);
+
+        Assert.Equal([new SketchItem(SketchItemKind.Curve, "e1")], editor.Selection);
+    }
+
+    [Fact]
+    public void Aborted_press_neither_selects_nor_drags()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 10, 10, 30, 10);
+        editor.Tool = SketchTool.Select;
+        editor.PointerMoved(new Vec2(20, 10), Pixel);
+        editor.PointerPressed(new Vec2(20, 10), Pixel, false);
+        editor.AbortPress();
+        editor.PointerMoved(new Vec2(25, 15), Pixel);
+        editor.PointerReleased(new Vec2(25, 15), Pixel, false);
+
+        Assert.Empty(editor.Selection);
+        Near(new Vec2(10, 10), Curve<LineCurve>(editor, "e1").Start);
+    }
+}

@@ -87,4 +87,108 @@ internal static class SketchGeometry
         var mid = a.StartAngle + Normalize(a.EndAngle - a.StartAngle) / 2;
         return (a.Center + Polar(mid) * a.Radius, Polar(mid), Perpendicular(Polar(mid)));
     }
+
+    public static double AngleOf(Vec2 center, Vec2 p) => Math.Atan2(p.Y - center.Y, p.X - center.X);
+
+    /// <summary>Mirror image of <paramref name="p"/> across the line through a and b.</summary>
+    public static Vec2 Reflect(Vec2 p, Vec2 a, Vec2 b) => ClosestOnLine(a, b, p) * 2 - p;
+
+    /// <summary>Centre of the circle through three points (null when they're collinear).</summary>
+    public static Vec2? Circumcenter(Vec2 a, Vec2 b, Vec2 c)
+    {
+        var d = 2 * (a.X * (b.Y - c.Y) + b.X * (c.Y - a.Y) + c.X * (a.Y - b.Y));
+        if (Math.Abs(d) < 1e-12 * Math.Max(1, (b - a).Length * (c - a).Length))
+        {
+            return null;
+        }
+        double Sq(Vec2 v) => v.X * v.X + v.Y * v.Y;
+        return new Vec2(
+            (Sq(a) * (b.Y - c.Y) + Sq(b) * (c.Y - a.Y) + Sq(c) * (a.Y - b.Y)) / d,
+            (Sq(a) * (c.X - b.X) + Sq(b) * (a.X - c.X) + Sq(c) * (b.X - a.X)) / d);
+    }
+
+    private static (Vec2 Center, double Radius)? CircleOf(SketchCurve curve) => curve switch
+    {
+        CircleCurve c => (c.Center, c.Radius),
+        ArcCurve a => (a.Center, a.Radius),
+        _ => null,
+    };
+
+    /// <summary>Is a point (known to lie on the curve's line/circle) within the curve's extent?</summary>
+    public static bool WithinExtent(SketchCurve curve, Vec2 p, double tolerance = 1e-9) => curve switch
+    {
+        LineCurve l => LineParam(l, p) is var t && t >= -tolerance && t <= 1 + tolerance,
+        ArcCurve a => InSweep(AngleOf(a.Center, p), a.StartAngle - tolerance, a.EndAngle + tolerance),
+        CircleCurve => true,
+        _ => false,
+    };
+
+    public static double LineParam(LineCurve l, Vec2 p)
+    {
+        var d = l.End - l.Start;
+        return Dot(p - l.Start, d) / Math.Max(Dot(d, d), 1e-300);
+    }
+
+    /// <summary>Intersections of the underlying line/circle of <paramref name="a"/> with <paramref name="b"/>.</summary>
+    public static List<Vec2> CarrierIntersections(SketchCurve a, SketchCurve b)
+    {
+        var raw = new List<Vec2>();
+        if (a is LineCurve l1 && b is LineCurve l2)
+        {
+            var (d1, d2) = (l1.End - l1.Start, l2.End - l2.Start);
+            var cross = d1.X * d2.Y - d1.Y * d2.X;
+            if (Math.Abs(cross) > 1e-12 * d1.Length * d2.Length)
+            {
+                var w = l2.Start - l1.Start;
+                raw.Add(l1.Start + d1 * ((w.X * d2.Y - w.Y * d2.X) / cross));
+            }
+        }
+        else if (a is LineCurve line && CircleOf(b) is { } circle)
+        {
+            raw.AddRange(LineCircle(line.Start, line.End, circle.Center, circle.Radius));
+        }
+        else if (b is LineCurve line2 && CircleOf(a) is { } circle2)
+        {
+            raw.AddRange(LineCircle(line2.Start, line2.End, circle2.Center, circle2.Radius));
+        }
+        else if (CircleOf(a) is { } c1 && CircleOf(b) is { } c2)
+        {
+            var d = (c2.Center - c1.Center).Length;
+            if (d > 1e-12 && d <= c1.Radius + c2.Radius + 1e-9 && d >= Math.Abs(c1.Radius - c2.Radius) - 1e-9)
+            {
+                var along = (d * d + c1.Radius * c1.Radius - c2.Radius * c2.Radius) / (2 * d);
+                var h = Math.Sqrt(Math.Max(c1.Radius * c1.Radius - along * along, 0));
+                var u = Normalized(c2.Center - c1.Center);
+                var m = c1.Center + u * along;
+                raw.Add(m + Perpendicular(u) * h);
+                if (h > 1e-12)
+                {
+                    raw.Add(m - Perpendicular(u) * h);
+                }
+            }
+        }
+        return raw;
+    }
+
+    /// <summary>Where two curves actually cross (within both extents).</summary>
+    public static List<Vec2> Intersections(SketchCurve a, SketchCurve b) =>
+        [.. CarrierIntersections(a, b).Where(p => WithinExtent(a, p) && WithinExtent(b, p))];
+
+    private static IEnumerable<Vec2> LineCircle(Vec2 a, Vec2 b, Vec2 c, double r)
+    {
+        var d = b - a;
+        var f = a - c;
+        var (qa, qb, qc) = (Dot(d, d), 2 * Dot(f, d), Dot(f, f) - r * r);
+        var disc = qb * qb - 4 * qa * qc;
+        if (qa < 1e-300 || disc < -1e-12 * qb * qb)
+        {
+            yield break;
+        }
+        var root = Math.Sqrt(Math.Max(disc, 0));
+        yield return a + d * ((-qb - root) / (2 * qa));
+        if (root > 1e-12)
+        {
+            yield return a + d * ((-qb + root) / (2 * qa));
+        }
+    }
 }
