@@ -2,7 +2,9 @@ using System.Numerics;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.OpenGL;
+using Avalonia.Media;
 using Avalonia.OpenGL.Controls;
+using Avalonia.Rendering;
 using CheeseCAD.Kernel;
 using CheeseCAD.Rendering;
 using Silk.NET.OpenGL;
@@ -11,9 +13,10 @@ namespace CheeseCAD.App;
 
 /// <summary>
 /// 3D viewport: an Avalonia GL control hosting <see cref="MeshRenderer"/>.
-/// Mouse: middle-drag orbits (Shift+middle pans), right-drag pans, wheel zooms.
+/// Mouse (Fusion-like): middle-drag pans, Shift+middle-drag orbits, right-drag
+/// orbits, wheel zooms. Left button is reserved for selection.
 /// </summary>
-public sealed class Viewport : OpenGlControlBase
+public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 {
     private readonly OrbitCamera _camera = new();
     private MeshRenderer? _renderer;
@@ -37,6 +40,12 @@ public sealed class Viewport : OpenGlControlBase
         FitToMesh(mesh);
         RequestNextFrameRendering();
     }
+
+    // The GL surface isn't drawn through Avalonia's scene, so the default hit test
+    // finds nothing there and pointer events would never reach this control.
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+    public bool HitTest(Geometry geometry) => new Rect(Bounds.Size).Intersects(geometry.Bounds);
 
     protected override void OnOpenGlInit(GlInterface gl)
     {
@@ -72,9 +81,8 @@ public sealed class Viewport : OpenGlControlBase
     {
         var props = e.GetCurrentPoint(this).Properties;
         _drag = props.IsMiddleButtonPressed
-            ? (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragMode.Pan : DragMode.Orbit)
-            : props.IsRightButtonPressed ? DragMode.Pan
-            : props.IsLeftButtonPressed && e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? DragMode.Orbit
+            ? (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragMode.Orbit : DragMode.Pan)
+            : props.IsRightButtonPressed ? DragMode.Orbit
             : DragMode.None;
         _lastPointer = e.GetPosition(this);
         if (_drag != DragMode.None)

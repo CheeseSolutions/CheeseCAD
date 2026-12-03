@@ -27,8 +27,8 @@ dotnet run --project src/CheeseCAD.App
 The native shims (`native/build/lib/*.so`) must be built before the .NET projects;
 the build copies them next to every assembly that needs them.
 
-Viewport: middle-drag orbits, Shift+middle-drag or right-drag pans, wheel zooms,
-Alt+left-drag also orbits.
+Viewport (Fusion-like): middle-drag pans, Shift+middle-drag or right-drag orbits,
+wheel zooms. The left button is reserved for selection.
 
 ## Licence
 
