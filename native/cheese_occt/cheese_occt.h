@@ -19,6 +19,8 @@ extern "C" {
 
 typedef struct cc_shape cc_shape;
 typedef struct cc_mesh cc_mesh;
+typedef struct cc_list cc_list;
+typedef struct cc_history cc_history;
 
 enum
 {
@@ -49,11 +51,6 @@ CC_API int32_t cc_make_box(double x, double y, double z, double dx, double dy, d
 // Cylinder with its base centre at (x, y, z), extruded along (nx, ny, nz).
 CC_API int32_t cc_make_cylinder(double x, double y, double z, double nx, double ny, double nz,
                                 double radius, double height, cc_shape** out);
-
-// Booleans.
-CC_API int32_t cc_boolean_fuse(const cc_shape* a, const cc_shape* b, cc_shape** out);
-CC_API int32_t cc_boolean_cut(const cc_shape* a, const cc_shape* b, cc_shape** out);
-CC_API int32_t cc_boolean_common(const cc_shape* a, const cc_shape* b, cc_shape** out);
 
 // Rounds every edge of the shape with a constant radius.
 CC_API int32_t cc_fillet_all_edges(const cc_shape* shape, double radius, cc_shape** out);
@@ -86,6 +83,138 @@ CC_API int32_t cc_mesh_counts(const cc_mesh* mesh, int32_t* vertex_count, int32_
 // pointer may be null to skip that array.
 CC_API int32_t cc_mesh_copy(const cc_mesh* mesh, float* positions, float* normals, uint32_t* indices,
                             int32_t* triangle_faces);
+
+// ==================================================================== lists of shapes
+
+CC_API void cc_list_free(cc_list* list);
+CC_API int32_t cc_list_count(const cc_list* list, int32_t* count);
+// Returns a new handle to item `index` (free it with cc_shape_free).
+CC_API int32_t cc_list_get(const cc_list* list, int32_t index, cc_shape** out);
+
+// ==================================================================== construction
+
+// Edges. Points and vectors are double[3].
+CC_API int32_t cc_make_segment(const double* a, const double* b, cc_shape** out);
+CC_API int32_t cc_make_circle(const double* center, const double* normal, double radius, cc_shape** out);
+// Circular arc around `center`, counter-clockwise about `normal`, from `start` to
+// `end` (both must lie at the same distance from `center`).
+CC_API int32_t cc_make_arc(const double* center, const double* normal, const double* start, const double* end,
+                           cc_shape** out);
+
+CC_API int32_t cc_make_compound(const cc_shape* const* shapes, int32_t count, cc_shape** out);
+// The solids of a shape, in TopExp order.
+CC_API int32_t cc_shape_solids(const cc_shape* shape, cc_list** out);
+// Applies an affine transform; `matrix` is 3x4 row-major (rotation | translation).
+CC_API int32_t cc_transform(const cc_shape* shape, const double* matrix, cc_shape** out);
+
+// Splits the plane (origin, normal, x direction: double[9]) by the given edges, which
+// must lie in it, and returns every closed region as a planar face, holes included.
+CC_API int32_t cc_planar_regions(const cc_shape* const* edges, int32_t count, const double* plane, cc_list** out);
+// Unites planar faces into as few faces as possible (shared edges removed).
+CC_API int32_t cc_fuse_faces(const cc_shape* const* faces, int32_t count, cc_shape** out);
+// For each edge of `shape` (TopExp order) writes the index of the input edge that
+// contains it, or -1. `sources` must hold one entry per edge of `shape`.
+CC_API int32_t cc_edge_sources(const cc_shape* shape, const cc_shape* const* edges, int32_t count,
+                               int32_t* sources, int32_t capacity);
+
+// ==================================================================== history-tracked operations
+//
+// Every operation below can return a cc_history (pass null to skip) that maps the
+// faces and edges of its arguments onto faces of the result, see cc_history_map.
+
+enum
+{
+    CC_BOOL_FUSE = 0,
+    CC_BOOL_CUT = 1,
+    CC_BOOL_COMMON = 2,
+};
+
+// Linear sweep of a profile (face(s)) along `direction` (double[3], its length is the distance).
+CC_API int32_t cc_prism(const cc_shape* profile, const double* direction, cc_shape** out, cc_history** history);
+// Revolves a profile around the axis through `origin` along `axis` by `angle` radians.
+CC_API int32_t cc_revol(const cc_shape* profile, const double* origin, const double* axis, double angle,
+                        cc_shape** out, cc_history** history);
+// Boolean of object (argument 0) and tool (argument 1); coplanar faces are merged afterwards.
+CC_API int32_t cc_boolean(int32_t op, const cc_shape* object, const cc_shape* tool, cc_shape** out,
+                          cc_history** history);
+// Edge/face indices are 0-based, in TopExp map order of `shape`.
+CC_API int32_t cc_fillet(const cc_shape* shape, const int32_t* edges, int32_t count, double radius, cc_shape** out,
+                         cc_history** history);
+CC_API int32_t cc_chamfer(const cc_shape* shape, const int32_t* edges, int32_t count, double distance,
+                          cc_shape** out, cc_history** history);
+// Hollows a solid, removing `faces`; negative thickness grows inwards.
+CC_API int32_t cc_shell(const cc_shape* shape, const int32_t* faces, int32_t count, double thickness,
+                        cc_shape** out, cc_history** history);
+
+enum
+{
+    // For each face of the argument: the result faces it became (itself if unchanged, none if removed).
+    CC_HISTORY_FACES = 0,
+    // For each edge of the argument: result faces generated from it (e.g. prism side faces).
+    CC_HISTORY_EDGE_GENERATED = 1,
+};
+
+CC_API void cc_history_free(cc_history* history);
+// Exports one map in compressed-row form: sources (argument faces/edges, TopExp order)
+// i maps to targets[offsets[i] .. offsets[i+1]). Call with zero capacities first to
+// get n_sources and n_targets; `offsets` needs n_sources + 1 entries.
+CC_API int32_t cc_history_map(const cc_history* history, int32_t argument, int32_t kind, int32_t* offsets,
+                              int32_t offsets_capacity, int32_t* targets, int32_t targets_capacity,
+                              int32_t* n_sources, int32_t* n_targets);
+// Start (which = 0) or end (which = 1) cap faces of a prism/revolution, as result face indices.
+CC_API int32_t cc_history_caps(const cc_history* history, int32_t which, int32_t* faces, int32_t capacity,
+                               int32_t* count);
+
+// ==================================================================== topology queries
+
+enum
+{
+    CC_SURFACE_PLANE = 0,
+    CC_SURFACE_CYLINDER = 1,
+    CC_SURFACE_CONE = 2,
+    CC_SURFACE_SPHERE = 3,
+    CC_SURFACE_TORUS = 4,
+    CC_SURFACE_OTHER = 5,
+};
+
+enum
+{
+    CC_CURVE_LINE = 0,
+    CC_CURVE_CIRCLE = 1,
+    CC_CURVE_ELLIPSE = 2,
+    CC_CURVE_OTHER = 3,
+};
+
+typedef struct cc_face_info
+{
+    int32_t type;      // CC_SURFACE_*
+    int32_t reserved;
+    double area;
+    double center[3];  // centroid
+    double normal[3];  // outward normal at the middle of the face
+    double axis[3];    // cylinder/cone/torus axis direction, plane normal
+    double origin[3];  // point on the axis (or plane)
+    double radius;     // cylinder/sphere radius, torus major radius
+} cc_face_info;
+
+typedef struct cc_edge_info
+{
+    int32_t type;      // CC_CURVE_*
+    int32_t face1;     // adjacent face indices, -1 if none
+    int32_t face2;
+    int32_t degenerated;
+    double length;
+    double middle[3];
+    double start[3];
+    double end[3];
+    double direction[3];  // line direction or circle axis
+    double center[3];     // circle centre
+    double radius;
+} cc_edge_info;
+
+// Fills one entry per face/edge (TopExp order). Call with capacity 0 to get the count.
+CC_API int32_t cc_shape_faces_info(const cc_shape* shape, cc_face_info* infos, int32_t capacity, int32_t* count);
+CC_API int32_t cc_shape_edges_info(const cc_shape* shape, cc_edge_info* infos, int32_t capacity, int32_t* count);
 
 #ifdef __cplusplus
 }

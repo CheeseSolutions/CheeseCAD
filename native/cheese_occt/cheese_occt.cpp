@@ -1,4 +1,4 @@
-#include "cheese_occt.h"
+#include "internal.h"
 
 #include <algorithm>
 #include <exception>
@@ -22,6 +22,9 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
+#include <Message_PrinterOStream.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -36,99 +39,21 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
 
-struct cc_shape
-{
-    TopoDS_Shape shape;
-};
-
-struct cc_mesh
-{
-    std::vector<float> positions;
-    std::vector<float> normals;
-    std::vector<uint32_t> indices;
-    std::vector<int32_t> triangleFaces;
-};
-
 namespace
 {
-thread_local std::string g_lastError;
-
-int32_t fail(int32_t code, const std::string& message)
-{
-    g_lastError = message;
-    return code;
-}
-
-// Runs `body`, converting every exception into an error code and message.
-template<typename F>
-int32_t guarded(F&& body)
-{
-    try {
-        return body();
-    }
-    catch (const Standard_Failure& e) {
-        std::string message = e.DynamicType()->Name();
-        if (e.GetMessageString() && *e.GetMessageString()) {
-            message += ": ";
-            message += e.GetMessageString();
-        }
-        return fail(CC_ERR_GEOMETRY, message);
-    }
-    catch (const std::exception& e) {
-        return fail(CC_ERR_INTERNAL, e.what());
-    }
-    catch (...) {
-        return fail(CC_ERR_INTERNAL, "unknown native exception");
-    }
-}
-
-int32_t output(const TopoDS_Shape& shape, cc_shape** out)
-{
-    if (shape.IsNull()) {
-        return fail(CC_ERR_GEOMETRY, "operation produced an empty shape");
-    }
-    *out = new cc_shape {shape};
-    return CC_OK;
-}
-
-template<typename Op>
-int32_t boolean(const cc_shape* a, const cc_shape* b, cc_shape** out, const char* name)
-{
-    if (!a || !b || !out) {
-        return fail(CC_ERR_ARGUMENT, "null argument");
-    }
-    return guarded([&]() -> int32_t {
-        Op op(a->shape, b->shape);
-        if (!op.IsDone() || op.HasErrors()) {
-            return fail(CC_ERR_GEOMETRY, std::string(name) + " failed");
-        }
-        return output(op.Shape(), out);
-    });
-}
-
-TopAbs_ShapeEnum toTopAbs(int32_t kind)
-{
-    switch (kind) {
-        case CC_KIND_SOLID: return TopAbs_SOLID;
-        case CC_KIND_SHELL: return TopAbs_SHELL;
-        case CC_KIND_FACE: return TopAbs_FACE;
-        case CC_KIND_WIRE: return TopAbs_WIRE;
-        case CC_KIND_EDGE: return TopAbs_EDGE;
-        case CC_KIND_VERTEX: return TopAbs_VERTEX;
-        default: return TopAbs_SHAPE;
-    }
-}
+// OCCT prints progress (e.g. STEP transfer statistics) to stdout by default; a
+// library must not, so drop the default console printers once at load time.
+const bool g_quiet = [] {
+    Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream));
+    return true;
+}();
 }  // namespace
-
-#define CC_REQUIRE(cond) \
-    if (!(cond)) \
-    return fail(CC_ERR_ARGUMENT, "invalid argument: " #cond)
 
 extern "C" {
 
 const char* cc_last_error(void)
 {
-    return g_lastError.c_str();
+    return cc::g_lastError.c_str();
 }
 
 void cc_shape_free(cc_shape* shape)
@@ -152,21 +77,6 @@ int32_t cc_make_cylinder(double x, double y, double z, double nx, double ny, dou
         gp_Ax2 axis(gp_Pnt(x, y, z), gp_Dir(nx, ny, nz));
         return output(BRepPrimAPI_MakeCylinder(axis, radius, height).Shape(), out);
     });
-}
-
-int32_t cc_boolean_fuse(const cc_shape* a, const cc_shape* b, cc_shape** out)
-{
-    return boolean<BRepAlgoAPI_Fuse>(a, b, out, "fuse");
-}
-
-int32_t cc_boolean_cut(const cc_shape* a, const cc_shape* b, cc_shape** out)
-{
-    return boolean<BRepAlgoAPI_Cut>(a, b, out, "cut");
-}
-
-int32_t cc_boolean_common(const cc_shape* a, const cc_shape* b, cc_shape** out)
-{
-    return boolean<BRepAlgoAPI_Common>(a, b, out, "common");
 }
 
 int32_t cc_fillet_all_edges(const cc_shape* shape, double radius, cc_shape** out)

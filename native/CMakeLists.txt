@@ -54,11 +54,16 @@ if(OpenCASCADE_VERSION VERSION_LESS 7.8)
     message(FATAL_ERROR "OCCT 7.8 or newer required, found ${OpenCASCADE_VERSION}")
 endif()
 
-add_library(cheese_occt SHARED cheese_occt/cheese_occt.cpp)
+add_library(cheese_occt SHARED
+    cheese_occt/cheese_occt.cpp
+    cheese_occt/construct.cpp
+    cheese_occt/operations.cpp
+    cheese_occt/topology.cpp
+)
 target_include_directories(cheese_occt PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(cheese_occt PRIVATE
     TKernel TKMath TKG3d TKBRep TKGeomBase TKGeomAlgo TKTopAlgo TKPrim TKBO TKBool TKFillet
-    TKMesh TKShHealing TKDESTEP TKDESTL TKXSBase
+    TKMesh TKShHealing TKOffset TKDESTEP TKDESTL TKXSBase
 )
 
 foreach(target cheese_gcs cheese_occt)

@@ -31,14 +31,8 @@ internal static partial class OcctNative
     public static partial int MakeCylinder(
         double x, double y, double z, double nx, double ny, double nz, double radius, double height, out ShapeHandle shape);
 
-    [LibraryImport(Library, EntryPoint = "cc_boolean_fuse")]
-    public static partial int BooleanFuse(ShapeHandle a, ShapeHandle b, out ShapeHandle result);
-
-    [LibraryImport(Library, EntryPoint = "cc_boolean_cut")]
-    public static partial int BooleanCut(ShapeHandle a, ShapeHandle b, out ShapeHandle result);
-
-    [LibraryImport(Library, EntryPoint = "cc_boolean_common")]
-    public static partial int BooleanCommon(ShapeHandle a, ShapeHandle b, out ShapeHandle result);
+    [LibraryImport(Library, EntryPoint = "cc_boolean")]
+    public static partial int Boolean(int op, ShapeHandle a, ShapeHandle b, out ShapeHandle result, out HistoryHandle history);
 
     [LibraryImport(Library, EntryPoint = "cc_fillet_all_edges")]
     public static partial int FilletAllEdges(ShapeHandle shape, double radius, out ShapeHandle result);
@@ -85,6 +79,81 @@ internal static partial class OcctNative
     [LibraryImport(Library, EntryPoint = "cc_mesh_copy")]
     public static unsafe partial int MeshCopy(MeshHandle mesh, float* positions, float* normals, uint* indices, int* triangleFaces);
 
+    // ---------------------------------------------------------------- lists
+
+    [LibraryImport(Library, EntryPoint = "cc_list_free")]
+    public static partial void ListFree(IntPtr list);
+
+    [LibraryImport(Library, EntryPoint = "cc_list_count")]
+    public static partial int ListCount(ListHandle list, out int count);
+
+    [LibraryImport(Library, EntryPoint = "cc_list_get")]
+    public static partial int ListGet(ListHandle list, int index, out ShapeHandle shape);
+
+    // ---------------------------------------------------------------- construction
+
+    [LibraryImport(Library, EntryPoint = "cc_make_segment")]
+    public static unsafe partial int MakeSegment(double* a, double* b, out ShapeHandle shape);
+
+    [LibraryImport(Library, EntryPoint = "cc_make_circle")]
+    public static unsafe partial int MakeCircle(double* center, double* normal, double radius, out ShapeHandle shape);
+
+    [LibraryImport(Library, EntryPoint = "cc_make_arc")]
+    public static unsafe partial int MakeArc(double* center, double* normal, double* start, double* end, out ShapeHandle shape);
+
+    [LibraryImport(Library, EntryPoint = "cc_make_compound")]
+    public static unsafe partial int MakeCompound(IntPtr* shapes, int count, out ShapeHandle shape);
+
+    [LibraryImport(Library, EntryPoint = "cc_shape_solids")]
+    public static partial int ShapeSolids(ShapeHandle shape, out ListHandle list);
+
+    [LibraryImport(Library, EntryPoint = "cc_transform")]
+    public static unsafe partial int Transform(ShapeHandle shape, double* matrix, out ShapeHandle result);
+
+    [LibraryImport(Library, EntryPoint = "cc_planar_regions")]
+    public static unsafe partial int PlanarRegions(IntPtr* edges, int count, double* plane, out ListHandle regions);
+
+    [LibraryImport(Library, EntryPoint = "cc_fuse_faces")]
+    public static unsafe partial int FuseFaces(IntPtr* faces, int count, out ShapeHandle result);
+
+    [LibraryImport(Library, EntryPoint = "cc_edge_sources")]
+    public static unsafe partial int EdgeSources(ShapeHandle shape, IntPtr* edges, int count, int* sources, int capacity);
+
+    // ---------------------------------------------------------------- operations with history
+
+    [LibraryImport(Library, EntryPoint = "cc_prism")]
+    public static unsafe partial int Prism(ShapeHandle profile, double* direction, out ShapeHandle result, out HistoryHandle history);
+
+    [LibraryImport(Library, EntryPoint = "cc_revol")]
+    public static unsafe partial int Revol(ShapeHandle profile, double* origin, double* axis, double angle, out ShapeHandle result, out HistoryHandle history);
+
+    [LibraryImport(Library, EntryPoint = "cc_fillet")]
+    public static unsafe partial int Fillet(ShapeHandle shape, int* edges, int count, double radius, out ShapeHandle result, out HistoryHandle history);
+
+    [LibraryImport(Library, EntryPoint = "cc_chamfer")]
+    public static unsafe partial int Chamfer(ShapeHandle shape, int* edges, int count, double distance, out ShapeHandle result, out HistoryHandle history);
+
+    [LibraryImport(Library, EntryPoint = "cc_shell")]
+    public static unsafe partial int Shell(ShapeHandle shape, int* faces, int count, double thickness, out ShapeHandle result, out HistoryHandle history);
+
+    [LibraryImport(Library, EntryPoint = "cc_history_free")]
+    public static partial void HistoryFree(IntPtr history);
+
+    [LibraryImport(Library, EntryPoint = "cc_history_map")]
+    public static unsafe partial int HistoryMap(HistoryHandle history, int argument, int kind, int* offsets, int offsetsCapacity,
+        int* targets, int targetsCapacity, out int sourceCount, out int targetCount);
+
+    [LibraryImport(Library, EntryPoint = "cc_history_caps")]
+    public static unsafe partial int HistoryCaps(HistoryHandle history, int which, int* faces, int capacity, out int count);
+
+    // ---------------------------------------------------------------- topology
+
+    [LibraryImport(Library, EntryPoint = "cc_shape_faces_info")]
+    public static unsafe partial int FacesInfo(ShapeHandle shape, NativeFaceInfo* infos, int capacity, out int count);
+
+    [LibraryImport(Library, EntryPoint = "cc_shape_edges_info")]
+    public static unsafe partial int EdgesInfo(ShapeHandle shape, NativeEdgeInfo* infos, int capacity, out int count);
+
     /// <summary>Throws a <see cref="KernelException"/> if <paramref name="status"/> is an error.</summary>
     public static void Check(int status)
     {
@@ -115,4 +184,55 @@ internal sealed class MeshHandle() : SafeHandle(IntPtr.Zero, ownsHandle: true)
         OcctNative.MeshFree(handle);
         return true;
     }
+}
+
+internal sealed class ListHandle() : SafeHandle(IntPtr.Zero, ownsHandle: true)
+{
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        OcctNative.ListFree(handle);
+        return true;
+    }
+}
+
+internal sealed class HistoryHandle() : SafeHandle(IntPtr.Zero, ownsHandle: true)
+{
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        OcctNative.HistoryFree(handle);
+        return true;
+    }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeFaceInfo
+{
+    public int Type;
+    public int Reserved;
+    public double Area;
+    public fixed double Center[3];
+    public fixed double Normal[3];
+    public fixed double Axis[3];
+    public fixed double Origin[3];
+    public double Radius;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeEdgeInfo
+{
+    public int Type;
+    public int Face1;
+    public int Face2;
+    public int Degenerated;
+    public double Length;
+    public fixed double Middle[3];
+    public fixed double Start[3];
+    public fixed double End[3];
+    public fixed double Direction[3];
+    public fixed double Center[3];
+    public double Radius;
 }
