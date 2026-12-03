@@ -98,6 +98,55 @@ public sealed class SketchDrawInputTests
         Assert.Equal(5, editor.PolygonSides);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dragging_a_polygon_corner_keeps_it_regular(bool sized)
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Polygon;
+        Click(editor, 0, 0);
+        Move(editor, 5, 0);
+        if (sized)
+        {
+            Assert.True(editor.LockInput(1, "10"));
+            Assert.True(editor.PlaceAtInputs());
+        }
+        else
+        {
+            Click(editor, 5, 0);
+        }
+        editor.Tool = SketchTool.Select;
+
+        // Grab the corner at (5, 0) and swing the cursor around (and across) the polygon.
+        Move(editor, 5, 0);
+        editor.PointerPressed(new Vec2(5, 0), Pixel, false);
+        for (var k = 1; k <= 120; k++)
+        {
+            var t = k / 120.0 * 2 * Math.PI;
+            var r = 5 + 3 * Math.Sin(3 * t);
+            Move(editor, r * Math.Cos(t), r * Math.Sin(t));
+            AssertRegularHexagon(editor);
+        }
+        editor.PointerReleased(new Vec2(5, 0), Pixel, false);
+        AssertRegularHexagon(editor);
+    }
+
+    private static void AssertRegularHexagon(SketchEditor editor)
+    {
+        var lines = editor.Solution.Curves.Values.OfType<LineCurve>().ToList();
+        Assert.Equal(6, lines.Count);
+        var center = Assert.Single(editor.Solution.Curves.Values.OfType<CircleCurve>()).Center;
+        // Regular (not folded): the corners go round the centre once, 60° apart.
+        var turn = lines.Sum(l =>
+        {
+            var (a, b) = (l.Start - center, l.End - center);
+            return Math.Atan2(a.X * b.Y - a.Y * b.X, a.X * b.X + a.Y * b.Y);
+        });
+        Assert.Equal(2 * Math.PI, Math.Abs(turn), 3);
+        Assert.All(lines, l => Assert.Equal((lines[0].End - lines[0].Start).Length, (l.End - l.Start).Length, 3));
+    }
+
     [Fact]
     public void Circumscribed_polygon_sides_touch_the_circle()
     {

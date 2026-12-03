@@ -263,16 +263,7 @@ public sealed partial class SketchEditor
             {
                 return;
             }
-            var delta = p - drag.Start;
-            var moved = drag.Origins.ToDictionary(kv => kv.Key, kv => kv.Value + delta, StringComparer.Ordinal);
-            // Hold the dragged points under the cursor; if the constraints don't allow
-            // that, let the solver settle as close as it can.
-            var solution = Feature.Solve(_parameters(), moved, pin: true);
-            if (!solution.Succeeded)
-            {
-                solution = Feature.Solve(_parameters(), moved);
-            }
-            if (solution.Succeeded)
+            if (DragTowards(drag.Origins, p - drag.Start) is { } solution)
             {
                 _dragSolution = solution;
                 Solution = solution;
@@ -520,6 +511,91 @@ public sealed partial class SketchEditor
                 _selection.Add(new SketchItem(curve is PointCurve ? SketchItemKind.Point : SketchItemKind.Curve, id));
             }
         }
+    }
+
+    /// <summary>How far the dragged points had got (cursor offset of the last solution shown).</summary>
+    private Vec2 _dragDelta;
+
+    /// <summary>
+    /// Moves the dragged points towards <paramref name="delta"/> from where they started. Each step
+    /// starts from the last solution and must move the geometry continuously: a sketch often has
+    /// several solutions (a polygon can fold, an arc flip), and solving from scratch can jump to
+    /// another one. A step that jumps is split into smaller ones; if that doesn't help, the
+    /// geometry stays where it was.
+    /// </summary>
+    private SketchSolution? DragTowards(Dictionary<string, Vec2> origins, Vec2 delta)
+    {
+        var current = _dragSolution ?? Solution;
+        var reached = _dragSolution is null ? new Vec2(0, 0) : _dragDelta;
+        SketchSolution? last = null;
+        for (var guard = 0; guard < 64 && (delta - reached).Length > 1e-12; guard++)
+        {
+            var step = delta - reached;
+            SketchSolution? next = null;
+            for (var split = 0; split < 6; split++)
+            {
+                next = DragStep(current, origins, reached, reached + step);
+                if (next is not null)
+                {
+                    break;
+                }
+                step /= 2;
+            }
+            if (next is null)
+            {
+                break;
+            }
+            reached += step;
+            current = next;
+            last = next;
+        }
+        if (last is not null)
+        {
+            _dragDelta = reached;
+        }
+        return last;
+    }
+
+    /// <summary>One continuous drag step from <paramref name="fromDelta"/> (solved as <paramref name="from"/>) to <paramref name="delta"/>; null if it can't be solved or jumps.</summary>
+    private SketchSolution? DragStep(SketchSolution from, Dictionary<string, Vec2> origins, Vec2 fromDelta, Vec2 delta)
+    {
+        var start = Feature.Entities.Select(e => from.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e).ToList();
+        var moved = origins.ToDictionary(kv => kv.Key, kv => kv.Value + delta, StringComparer.Ordinal);
+        var limit = 4 * (delta - fromDelta).Length + 2 * _pixel;
+        // Hold the dragged points under the cursor; if the constraints don't allow that,
+        // let the solver settle as close as it can.
+        foreach (var pin in new[] { true, false })
+        {
+            var solution = SketchSolver.Solve(start, Feature.Constraints, _parameters(), moved, pin);
+            if (solution.Succeeded && Jump(from, solution) <= limit)
+            {
+                return solution;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The furthest any defining point (end, centre; radius change) moved between two solutions.</summary>
+    private static double Jump(SketchSolution a, SketchSolution b)
+    {
+        var most = 0.0;
+        foreach (var (id, before) in a.Curves)
+        {
+            if (!b.Curves.TryGetValue(id, out var after))
+            {
+                continue;
+            }
+            var moved = (before, after) switch
+            {
+                (LineCurve l, LineCurve m) => Math.Max((l.Start - m.Start).Length, (l.End - m.End).Length),
+                (PointCurve q, PointCurve r) => (q.Position - r.Position).Length,
+                (CircleCurve c, CircleCurve d) => (c.Center - d.Center).Length + Math.Abs(c.Radius - d.Radius),
+                (ArcCurve c, ArcCurve d) => Math.Max((c.Center - d.Center).Length, Math.Max((c.Start - d.Start).Length, (c.End - d.End).Length)),
+                _ => 0,
+            };
+            most = Math.Max(most, moved);
+        }
+        return most;
     }
 
     private Dictionary<string, Vec2> DragOrigins(SketchItem item)
