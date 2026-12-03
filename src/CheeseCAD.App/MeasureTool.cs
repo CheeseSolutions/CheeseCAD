@@ -38,6 +38,7 @@ public sealed class MeasureTool : IPanelTool
         var close = new Button { Content = "Close", MinWidth = 70, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Cancel();
         _overlay = new MeasureOverlay(viewport);
+        viewport.ToolCursor = Viewport.PickCursor;
         viewport.CameraChanged += _overlay.InvalidateVisual;
         var card = new Border
         {

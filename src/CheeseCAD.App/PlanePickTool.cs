@@ -31,6 +31,7 @@ public sealed class PlanePickTool : IPanelTool
         var cancel = new Button { Content = "Cancel", MinWidth = 70, HorizontalContentAlignment = HorizontalAlignment.Center };
         cancel.Click += (_, _) => Cancel();
         _message.Text = "Click a plane at the origin, or a planar face of the model. Esc cancels.";
+        viewport.ToolCursor = Viewport.PickCursor;
         Panel = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(235, 36, 38, 42)),

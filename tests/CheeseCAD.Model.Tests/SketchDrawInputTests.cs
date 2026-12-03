@@ -74,6 +74,46 @@ public sealed class SketchDrawInputTests
     }
 
     [Fact]
+    public void Polygon_with_typed_sides_and_diameter_is_regular()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Polygon;
+        Click(editor, 0, 0);
+        Move(editor, 7, 3);
+        Assert.Equal(["Sides", "Diameter"], editor.DrawInputs.Select(i => i.Name));
+        Assert.Equal("6", editor.DrawInputs[0].Text);
+
+        Assert.True(editor.LockInput(0, "5"));
+        Assert.False(editor.LockInput(0, "2"));
+        Assert.True(editor.LockInput(1, "20"));
+        Assert.True(editor.PlaceAtInputs());
+
+        var lines = editor.Solution.Curves.Values.OfType<LineCurve>().ToList();
+        Assert.Equal(5, lines.Count);
+        var side = 20 * Math.Sin(Math.PI / 5);
+        Assert.All(lines, l => Assert.Equal(side, (l.End - l.Start).Length, 4));
+        Assert.Equal(10, Assert.Single(editor.Solution.Curves.Values.OfType<CircleCurve>()).Radius, 6);
+        Assert.Equal(4, editor.Feature.Constraints.OfType<EqualConstraint>().Count());
+        Assert.Contains(editor.Feature.Constraints, c => c is DiameterDimension { Value.Text: "20 mm" });
+        Assert.Equal(5, editor.PolygonSides);
+    }
+
+    [Fact]
+    public void Circumscribed_polygon_sides_touch_the_circle()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.CircumscribedPolygon;
+        Click(editor, 0, 0);
+        Click(editor, 10, 0);
+
+        var lines = editor.Solution.Curves.Values.OfType<LineCurve>().ToList();
+        Assert.Equal(6, lines.Count);
+        // The side the cursor was on is vertical at x = 10 (the circle's radius).
+        Assert.Contains(lines, l => Math.Abs(l.Start.X - 10) < 1e-6 && Math.Abs(l.End.X - 10) < 1e-6);
+        Assert.Equal(6, editor.Feature.Constraints.OfType<TangentConstraint>().Count());
+    }
+
+    [Fact]
     public void Line_length_and_angle_typed_become_dimensions()
     {
         var (_, editor) = NewSketch();

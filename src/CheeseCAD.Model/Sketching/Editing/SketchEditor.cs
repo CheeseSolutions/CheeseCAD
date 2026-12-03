@@ -33,6 +33,10 @@ public enum SketchTool
     Fillet,
     Trim,
     Extend,
+    /// <summary>Regular polygon with its corners on a construction circle: centre, then a corner.</summary>
+    Polygon,
+    /// <summary>Regular polygon around a construction circle: centre, then the middle of a side.</summary>
+    CircumscribedPolygon,
     /// <summary>Click the items to dimension, then click where the label goes.</summary>
     Dimension,
     /// <summary>Click the items for <see cref="SketchEditor.ActiveConstraint"/>; it's added as soon as they fit.</summary>
@@ -198,6 +202,8 @@ public sealed partial class SketchEditor
             _ => "3-point arc: click a point the arc passes through.",
         },
         SketchTool.TangentArc => _clicks.Count == 0 ? "Tangent arc: click the end of a line or arc." : "Tangent arc: click the end point.",
+        SketchTool.Polygon => _clicks.Count == 0 ? $"Polygon ({PolygonSides} sides): click the centre." : "Polygon: click a corner.",
+        SketchTool.CircumscribedPolygon => _clicks.Count == 0 ? $"Polygon ({PolygonSides} sides): click the centre." : "Polygon: click the middle of a side.",
         SketchTool.Point => "Point: click to place.",
         SketchTool.Fillet => "Fillet: click a corner where two lines meet.",
         SketchTool.Trim => "Trim: click the piece of a curve to remove (between intersections).",
@@ -739,6 +745,9 @@ public sealed partial class SketchEditor
             case SketchTool.Arc when _clicks.Count == 3:
                 CreateArc();
                 break;
+            case SketchTool.Polygon or SketchTool.CircumscribedPolygon when _clicks.Count == 2:
+                CreatePolygon();
+                break;
         }
         Message ??= Hint;
         Preview = BuildPreview(p);
@@ -762,6 +771,8 @@ public sealed partial class SketchEditor
                 return RectangleLines(a - (p - a), p);
             case SketchTool.Circle when (p - a).Length > 0:
                 return [new CircleCurve(a, (p - a).Length)];
+            case SketchTool.Polygon or SketchTool.CircumscribedPolygon when (p - a).Length > 0:
+                return [new CircleCurve(a, (p - a).Length), .. PolygonLines(a, p)];
             case SketchTool.Arc when _clicks.Count == 1 && (p - a).Length > 0:
                 return [new LineCurve(a, p)];
             case SketchTool.Arc when _clicks.Count == 2:

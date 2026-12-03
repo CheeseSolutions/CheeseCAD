@@ -10,14 +10,17 @@ namespace CheeseCAD.Model.Sketching.Editing;
 /// height, a circle's diameter, an arc's radius), shown as a value box next to the preview.
 /// </summary>
 /// <param name="Name">"Length", "Angle", "Width", "Height", "Diameter" or "Radius".</param>
-/// <param name="IsAngle">An angle in degrees (else a length in mm).</param>
+/// <param name="IsAngle">An angle in degrees (else a length in mm, or a count).</param>
 /// <param name="Value">The current value: the typed one when locked, else as the cursor makes it.</param>
 /// <param name="Locked">The typed expression, when the user typed one: the size stays there and becomes a dimension.</param>
 /// <param name="Anchor">Where the box goes, in sketch coordinates.</param>
-public sealed record DrawInput(string Name, bool IsAngle, double Value, string? Locked, Vec2 Anchor)
+/// <param name="IsCount">A whole number (e.g. a polygon's sides), no unit.</param>
+public sealed record DrawInput(string Name, bool IsAngle, double Value, string? Locked, Vec2 Anchor, bool IsCount = false)
 {
-    /// <summary>The value as shown in the box, e.g. "12.5 mm" or "30 deg".</summary>
-    public string Text => Locked ?? $"{Math.Round(Value, 2).ToString("0.##", CultureInfo.InvariantCulture)} {(IsAngle ? "deg" : "mm")}";
+    /// <summary>The value as shown in the box, e.g. "12.5 mm", "30 deg" or "6".</summary>
+    public string Text => Locked ?? (IsCount
+        ? Value.ToString("0", CultureInfo.InvariantCulture)
+        : $"{Math.Round(Value, 2).ToString("0.##", CultureInfo.InvariantCulture)} {(IsAngle ? "deg" : "mm")}");
 }
 
 public sealed partial class SketchEditor
@@ -74,6 +77,16 @@ public sealed partial class SketchEditor
                     var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
                     return [Input("Diameter", false, 2 * r, a + u * (r / 2) + new Vec2(-u.Y, u.X) * off)];
                 }
+                case SketchTool.Polygon or SketchTool.CircumscribedPolygon:
+                {
+                    var r = (p - a).Length;
+                    var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
+                    return
+                    [
+                        new DrawInput("Sides", false, PolygonSides, null, a + new Vec2(-u.Y, u.X) * Math.Max(3 * off, r / 2), IsCount: true),
+                        Input("Diameter", false, 2 * r, a + u * (r / 2) - new Vec2(-u.Y, u.X) * off),
+                    ];
+                }
                 case SketchTool.Arc when _clicks.Count == 1:
                 {
                     var r = (p - a).Length;
@@ -105,6 +118,20 @@ public sealed partial class SketchEditor
         }
         var input = inputs[index];
         text = text.Trim();
+        if (input.IsCount)
+        {
+            // Sides: a plain whole number, kept for the next polygon too.
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 3 || count > 100)
+            {
+                Message = $"{input.Name}: type a whole number from 3 to 100.";
+                Changed?.Invoke();
+                return false;
+            }
+            PolygonSides = count;
+            Message = null;
+            UpdateDrawing();
+            return true;
+        }
         if (text.Length == 0)
         {
             _locked.Remove(input.Name);
@@ -230,7 +257,7 @@ public sealed partial class SketchEditor
                     Locked("Height", out var h) ? a.Y + sy * h.Value * scale : p.Y);
                 break;
             }
-            case SketchTool.Circle when Locked("Diameter", out var d):
+            case SketchTool.Circle or SketchTool.Polygon or SketchTool.CircumscribedPolygon when Locked("Diameter", out var d):
                 q = a + Unit(p - a) * (d.Value / 2);
                 break;
             case SketchTool.Arc when _clicks.Count == 1 && Locked("Radius", out var r):
@@ -243,6 +270,71 @@ public sealed partial class SketchEditor
         }
         // Moved off whatever it snapped to; a level/plumb snap still holds if only the length changed.
         return new SnapResult(q, Horizontal: keepDirection && snap.Horizontal, Vertical: keepDirection && snap.Vertical);
+    }
+
+    /// <summary>Number of sides of the next polygon (typed while drawing one; kept).</summary>
+    public int PolygonSides { get; private set; } = 6;
+
+    /// <summary>The polygon's sides around <paramref name="center"/>; <paramref name="p"/> is a corner (inscribed) or the middle of a side (circumscribed).</summary>
+    private List<SketchCurve> PolygonLines(Vec2 center, Vec2 p)
+    {
+        var corners = PolygonCorners(center, p);
+        return [.. corners.Select((c, i) => (SketchCurve)new LineCurve(c, corners[(i + 1) % corners.Count]))];
+    }
+
+    private List<Vec2> PolygonCorners(Vec2 center, Vec2 p)
+    {
+        var n = PolygonSides;
+        var r = (p - center).Length;
+        var angle = Math.Atan2(p.Y - center.Y, p.X - center.X);
+        var circumscribed = _tool == SketchTool.CircumscribedPolygon;
+        var reach = circumscribed ? r / Math.Cos(Math.PI / n) : r;
+        var start = circumscribed ? angle - Math.PI / n : angle;
+        return [.. Enumerable.Range(0, n).Select(k => center + new Vec2(Math.Cos(start + 2 * Math.PI * k / n), Math.Sin(start + 2 * Math.PI * k / n)) * reach)];
+    }
+
+    private void CreatePolygon()
+    {
+        var (centerSnap, rim) = (_snaps[0], _snaps[1]);
+        var center = centerSnap.Position;
+        var radius = (rim.Position - center).Length;
+        if (radius < 1e-9)
+        {
+            Message = "A polygon needs a size.";
+            ResetTool();
+            return;
+        }
+        var corners = PolygonCorners(center, rim.Position);
+        var circumscribed = _tool == SketchTool.CircumscribedPolygon;
+        Change("Polygon", (f, entities, constraints) =>
+        {
+            // A construction circle holds the size and centre; equal sides on (or around) it make the polygon regular.
+            var circle = f.NewEntityId();
+            entities.Add(new SketchCircle { Id = circle, Center = (center.X, center.Y), Radius = radius, Construction = true });
+            constraints.AddRange(Inferred(f, centerSnap, $"{circle}.center"));
+            var ids = corners.Select(_ => f.NewEntityId()).ToList();
+            for (var k = 0; k < ids.Count; k++)
+            {
+                var (a, b) = (corners[k], corners[(k + 1) % ids.Count]);
+                entities.Add(new SketchLine { Id = ids[k], Start = (a.X, a.Y), End = (b.X, b.Y) });
+            }
+            for (var k = 0; k < ids.Count; k++)
+            {
+                constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{ids[k]}.end", B = $"{ids[(k + 1) % ids.Count]}.start" });
+                constraints.Add(circumscribed
+                    ? new TangentConstraint { Id = f.NewConstraintId(), A = ids[k], B = circle }
+                    : new PointOnConstraint { Id = f.NewConstraintId(), Point = $"{ids[k]}.start", Curve = circle });
+                if (k > 0)
+                {
+                    constraints.Add(new EqualConstraint { Id = f.NewConstraintId(), A = ids[0], B = ids[k] });
+                }
+            }
+            if (Locked("Diameter", out var diameter))
+            {
+                constraints.Add(new DiameterDimension { Id = f.NewConstraintId(), Curve = circle, Value = diameter.Text });
+            }
+        });
+        ResetTool();
     }
 
     /// <summary>Dimensions for the typed sizes of a new line.</summary>

@@ -84,11 +84,38 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     private IViewportTool? _tool;
 
     /// <summary>The active tool; while set, there's no 3D picking or hover.</summary>
+    /// <summary>Crosshair for drawing tools.</summary>
+    public static readonly Cursor DrawCursor = new(StandardCursorType.Cross);
+
+    /// <summary>Hand for tools that pick things by clicking.</summary>
+    public static readonly Cursor PickCursor = new(StandardCursorType.Hand);
+
+    private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
+    private Cursor? _toolCursor;
+
+    /// <summary>The pointer while over the view, so the active tool shows at the cursor (null: the arrow). Orbit/pan shows a move cursor meanwhile.</summary>
+    public Cursor? ToolCursor
+    {
+        get => _toolCursor;
+        set
+        {
+            _toolCursor = value;
+            if (_drag == DragMode.None)
+            {
+                Cursor = value;
+            }
+        }
+    }
+
     public IViewportTool? Tool
     {
         get => _tool;
         set
         {
+            if (value is null)
+            {
+                ToolCursor = null;
+            }
             _tool = value;
             if (_hover is not null)
             {
@@ -483,6 +510,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         {
             _animation?.Dispose();
             e.Pointer.Capture(this);
+            Cursor = MoveCursor;
         }
         Focus();
         e.Handled = true;
@@ -518,6 +546,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        Cursor = _toolCursor;
         var position = e.GetPosition(this);
         if (_rightDown && e.InitialPressMouseButton == MouseButton.Right)
         {

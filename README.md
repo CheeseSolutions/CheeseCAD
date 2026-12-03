@@ -78,6 +78,9 @@ Viewport:
 
 Settings ▸ Mouse switches to Fusion 360's buttons (middle drag pans, Shift + middle orbits).
 
+The pointer shows what a click does: a crosshair while drawing, a hand while
+picking (dimension, constraints, trim, feature fields, measure), the arrow to select.
+
 Sketching: **Sketch** (S) shows the origin planes at the origin; click one of
 them or a planar face of the model (or select a face first, then Sketch).
 Double-click a sketch in the browser or timeline to edit it.
@@ -86,6 +89,7 @@ Double-click a sketch in the browser or timeline to edit it.
 |---|---|
 | Line chain / rectangle / centre rectangle / circle / arc / point (the ribbon groups variants under ▾) | L / R / Shift+R / C / A / P |
 | 3-point arc, tangent arc (from a line/arc end) | Shift+A, toolbar |
+| Regular polygon (inscribed or circumscribed): centre, then a corner / the middle of a side; type sides and diameter | toolbar ▸ Polygon ▾ |
 | Type sizes while drawing (line length/angle, rectangle width/height, circle diameter, arc radius): typed ones are fixed and become dimensions, the cursor sets the rest | type in the box by the preview; Tab next box, Enter place |
 | Fillet a corner of two lines (then type the radius) | Shift+F |
 | Trim the piece between intersections / extend a line | T / E |

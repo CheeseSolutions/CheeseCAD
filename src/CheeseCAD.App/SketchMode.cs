@@ -731,6 +731,9 @@ public sealed class SketchMode : IViewportTool, IDisposable
                         (SketchTool.ThreePointArc, "three-point-arc", "3-point arc", "Arc through three points: start, end, a point on it (Shift+A)"),
                         (SketchTool.Arc, "arc", "Center point arc", "Center arc: centre, start, end, counter-clockwise (A)"),
                         (SketchTool.TangentArc, "tangent-arc", "Tangent arc", "Tangent arc continuing a line or arc from its end")),
+                    Family("Polygon",
+                        (SketchTool.Polygon, "polygon", "Inscribed polygon", "Regular polygon, corners on a circle: click the centre, then a corner; type the sides and diameter (Tab between them)"),
+                        (SketchTool.CircumscribedPolygon, "polygon-circumscribed", "Circumscribed polygon", "Regular polygon around a circle (e.g. a hex nut across flats): click the centre, then the middle of a side")),
                     Tool(SketchTool.Point, "point", "Point", "Point (P), e.g. for hole centres")),
                 Ribbon.Group("MODIFY",
                     Tool(SketchTool.Fillet, "sketch-fillet", "Fillet", "Round the corner of two lines, then type the radius (Shift+F)"),
@@ -803,6 +806,13 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var hover = Editor.Candidates.Count > 1 ? $" · {Editor.CandidateIndex % Editor.Candidates.Count + 1}/{Editor.Candidates.Count} under cursor (Tab)" : "";
         var hint = _projecting ? "Project: click model edges or vertices; Esc ends." : Editor.Message ?? Editor.Hint;
         _status.Text = $"{name} · {state}{selection}{hover} — {hint}";
+        // The pointer tells what a click does: crosshair to draw, hand to pick, arrow to select.
+        _viewport.ToolCursor = _projecting ? Viewport.PickCursor : Editor.Tool switch
+        {
+            SketchTool.Select => null,
+            SketchTool.Dimension or SketchTool.Constrain or SketchTool.Mirror or SketchTool.Trim or SketchTool.Extend or SketchTool.Fillet => Viewport.PickCursor,
+            _ => Viewport.DrawCursor,
+        };
         SyncInputs();
         _status.Foreground = solution.Conflicting.Count > 0 ? Brushes.OrangeRed : Brushes.LightGray;
         _overlay.InvalidateVisual();
@@ -821,6 +831,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     public void Dispose()
     {
+        _viewport.ToolCursor = null;
         RemoveInputBoxes();
         CloseDimensionBox(focusViewport: false);
         ClosePickList();

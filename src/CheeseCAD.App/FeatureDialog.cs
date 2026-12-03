@@ -389,6 +389,7 @@ public sealed class FeatureDialog : IPanelTool
 
     private void Close()
     {
+        _viewport.ToolCursor = null;
         _handles.Handles = [];
         _handles.InvalidateVisual();
         _viewport.HoverAt(null);
@@ -400,6 +401,7 @@ public sealed class FeatureDialog : IPanelTool
         static bool Extras(Selector? s) => s is not null && (s.Regions || s.Gizmos is not null);
         var ghostChanged = Extras(_active) || Extras(selector);
         _active = selector;
+        _viewport.ToolCursor = _active is null ? null : Viewport.PickCursor;
         foreach (var s in _selectors)
         {
             if (s == _active)
