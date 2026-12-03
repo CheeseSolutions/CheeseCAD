@@ -8,8 +8,9 @@ A free, local-first, parametric CAD for solid modelling, written in C#.
   its own fast OpenGL viewport.
 - Open formats: STEP, STL, 3MF.
 
-Status: early. M0 (foundations), M1 (headless parametric core, C# API, CLI) and M2
-(constraint sketcher core) are done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
+Status: early. M0 (foundations), M1 (headless parametric core, C# API, CLI), M2
+(constraint sketcher core), M3 (viewer), M4 (interactive sketcher) and M5
+(feature dialogs, timeline editing, measure) are done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
 
 ```csharp
 #:project ../../src/CheeseCAD.Api/CheeseCAD.Api.csproj
@@ -57,7 +58,7 @@ the build copies them next to every assembly that needs them.
 
 The app opens `.cheese` files (command line or File ▸ Open), shows the model with its
 parameters, sketches and timeline, and reloads the file when a script rewrites it.
-Parameters can be edited in place (undoable); modelling tools come with M4–M5.
+Parameters can be edited in place (undoable).
 
 Viewport (Fusion-like):
 
@@ -97,6 +98,31 @@ Colours: blue geometry can still move, white is fully constrained, orange dashed
 is construction. Drawing infers coincidence (snapping to points), point-on-curve
 and horizontal/vertical; a change that would over-constrain the sketch is refused
 with a message.
+
+Solid features: **Solid ▸ Extrude (E), Revolve, Hole (Shift+H), Fillet
+(Shift+F), Chamfer, Shell, Combine, Linear/Circular pattern, Mirror, Offset
+plane**. Each opens a dialog that previews live:
+
+| Action | Mouse / key |
+|---|---|
+| Pick profiles / edges / faces / bodies | click the field (it turns blue), then click in the view; Esc ends picking |
+| Change a size | type a value or expression, or drag the blue arrow (Shift for fine steps) |
+| Apply / cancel | Enter or OK (one undo step) / Esc or Cancel |
+| Preselect | select edges, faces or bodies first, then start Fillet, Chamfer, Shell, Pattern… |
+
+While a field picks, the timeline rolls back to just before the feature, so you
+pick the feature's input. Holes go at the points of a sketch (sketch on the
+face, place points, finish, then Hole) and offer printing presets: M2–M6
+clearance, socket head counterbores, countersinks, heat-set inserts.
+
+Timeline: double-click a feature to edit it (sketches open the sketcher), drag
+it to reorder (refused if it would come before something it uses), drag the
+amber marker to roll back (new features go in at the marker), right-click to
+suppress, delete or roll. Failing features get a red ✖ (warnings ⚠); edit one to
+see the error, and click its field to pick the reference again.
+
+Inspect ▸ Measure (I): click one item for its size (area, length, diameter,
+volume, bounding box), or two for distance, axis-to-axis distance and angle.
 
 Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
 switches the projection.

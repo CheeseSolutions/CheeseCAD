@@ -19,6 +19,9 @@ public sealed record MeasureTarget(Body Body, TopologyKind Kind, int Index = 0)
         _ => null,
     };
 
+    /// <summary>True when <see cref="Direction"/> is a plane's normal (rather than a line or axis direction).</summary>
+    internal bool IsNormal => Kind == TopologyKind.Face && Body.Faces[Index].Type == SurfaceType.Plane;
+
     /// <summary>A direction to measure angles against: plane normal, line direction, cylinder axis.</summary>
     internal Vec3? Direction => Kind switch
     {
@@ -100,14 +103,24 @@ public static class Measure
         }
         if (a.Center is { } ca && b.Center is { } cb)
         {
-            lines.Add(("Centre to centre", $"{Mm((cb - ca).Length)} mm"));
+            var between = cb - ca;
+            if (a.Direction is { } axisA && b.Direction is { } axisB && Vec3.AreParallel(axisA, axisB))
+            {
+                // Parallel holes/bosses: the distance between their axes, whatever their depth.
+                var axis = axisA.Normalized();
+                lines.Add(("Axis to axis", $"{Mm((between - axis * Vec3.Dot(between, axis)).Length)} mm"));
+            }
+            else
+            {
+                lines.Add(("Centre to centre", $"{Mm(between.Length)} mm"));
+            }
         }
         if (a.Direction is { } da && b.Direction is { } db)
         {
             var cos = Math.Abs(Vec3.Dot(da.Normalized(), db.Normalized()));
             var angle = Math.Acos(Math.Clamp(cos, -1, 1)) * 180 / Math.PI;
             // A face normal against a line direction: report the angle to the face itself.
-            var mixed = (a.Kind == TopologyKind.Face) != (b.Kind == TopologyKind.Face);
+            var mixed = a.IsNormal != b.IsNormal;
             lines.Add(("Angle", $"{Mm(mixed ? 90 - angle : angle)}°"));
         }
         return lines;

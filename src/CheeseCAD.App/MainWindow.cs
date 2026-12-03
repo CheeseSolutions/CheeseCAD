@@ -11,6 +11,7 @@ using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Model.References;
+using CheeseCAD.Model.Sketching;
 using CheeseCAD.Rendering;
 
 namespace CheeseCAD.App;
@@ -45,6 +46,9 @@ public sealed class MainWindow : Window
     // Right margin keeps the sketch toolbar clear of the view cube.
     private readonly Panel _toolbarHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 130, 0) };
     private SketchMode? _sketchMode;
+    private readonly HandleOverlay _handles;
+    private readonly Panel _panelHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private IPanelTool? _panelTool;
     private readonly List<RelayCommand> _commands = [];
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
@@ -57,6 +61,7 @@ public sealed class MainWindow : Window
         Width = 1400;
         Height = 860;
         _sketchOverlay = new SketchOverlay(_viewport);
+        _handles = new HandleOverlay(_viewport);
         _viewCube = new ViewCube(_viewport.Camera)
         {
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -88,7 +93,7 @@ public sealed class MainWindow : Window
             Content = new StackPanel { Children = { _parameters, new Separator { Margin = new Thickness(0, 8) }, _properties } },
             Background = Ui.PanelBackground,
         };
-        var viewportArea = new Panel { Children = { _viewport, _sketchOverlay, _inputLayer, _toolbarHost, _viewCube } };
+        var viewportArea = new Panel { Children = { _viewport, _sketchOverlay, _handles, _inputLayer, _toolbarHost, _panelHost, _viewCube } };
 
         var middle = new Grid { ColumnDefinitions = new ColumnDefinitions("240,4,*,4,330") };
         Grid.SetColumn(_browser, 0);
@@ -164,8 +169,8 @@ public sealed class MainWindow : Window
             Header = "_Edit",
             Items =
             {
-                Item("_Undo", () => _session.Undo(), "Ctrl+Z", () => _session.Document.CanUndo),
-                Item("_Redo", () => _session.Redo(), "Ctrl+Y", () => _session.Document.CanRedo),
+                Item("_Undo", () => _session.Undo(), "Ctrl+Z", () => _session.Document.CanUndo && _panelTool is not FeatureDialog),
+                Item("_Redo", () => _session.Redo(), "Ctrl+Y", () => _session.Document.CanRedo && _panelTool is not FeatureDialog),
                 new Separator(),
                 Item("Clear selection", ClearSelection, "Escape"),
             },
@@ -202,12 +207,39 @@ public sealed class MainWindow : Window
                 Item("_Finish sketch", ExitSketch, "Ctrl+Enter", () => _sketchMode is not null),
             },
         };
+        Func<bool> canCreate = () => _panelTool is null && _session.Result is not null;
+        var solid = new MenuItem
+        {
+            Header = "S_olid",
+            Items =
+            {
+                Item("_Extrude…", () => Create("extrude"), "E", canCreate),
+                Item("_Revolve…", () => Create("revolve"), null, canCreate),
+                Item("_Hole…", () => Create("hole"), "Shift+H", canCreate),
+                new Separator(),
+                Item("_Fillet…", () => Create("fillet"), "Shift+F", canCreate),
+                Item("_Chamfer…", () => Create("chamfer"), null, canCreate),
+                Item("_Shell…", () => Create("shell"), null, canCreate),
+                Item("C_ombine…", () => Create("combine"), null, canCreate),
+                new Separator(),
+                Item("_Linear pattern…", () => Create("linear"), null, canCreate),
+                Item("C_ircular pattern…", () => Create("circular"), null, canCreate),
+                Item("_Mirror…", () => Create("mirror"), null, canCreate),
+                new Separator(),
+                Item("Offset _plane…", () => Create("plane"), null, canCreate),
+            },
+        };
+        var inspect = new MenuItem
+        {
+            Header = "_Inspect",
+            Items = { Item("_Measure…", OpenMeasure, "I", () => _panelTool is null && _session.Bodies.Count > 0) },
+        };
         var select = new MenuItem
         {
             Header = "_Select",
             Items = { Filter("Faces", PickFilter.Faces), Filter("Edges", PickFilter.Edges), Filter("Vertices", PickFilter.Vertices) },
         };
-        return new Menu { Items = { file, edit, view, sketch, select } };
+        return new Menu { Items = { file, edit, view, sketch, solid, inspect, select } };
     }
 
     private void WireEvents()
@@ -220,7 +252,20 @@ public sealed class MainWindow : Window
         _viewport.CameraChanged += _viewCube.InvalidateVisual;
         _viewport.CameraChanged += _sketchOverlay.InvalidateVisual;
         _browser.SketchEditRequested += EnterSketch;
-        _timeline.EditRequested += f => EnterSketch(f.Id);
+        _timeline.EditRequested += EditFeature;
+        _timeline.MoveRequested += (f, index) =>
+        {
+            try
+            {
+                _session.Edit($"Move {f.Name}", d => d.Root.Move(f.Id, index));
+            }
+            catch (ModelException e)
+            {
+                ShowMessage(e.Message);
+                _timeline.Update(_session);
+            }
+        };
+        _timeline.MarkerMoved += index => _session.Edit(index is null ? "Roll to end" : "Roll back", d => d.Root.Marker = index);
         _viewCube.ViewRequested += _viewport.ShowView;
         _viewport.HoverChanged += hit => _hoverInfo.Text = hit is { } h ? HoverText(h) : "";
         _viewport.Clicked += OnClicked;
@@ -247,6 +292,7 @@ public sealed class MainWindow : Window
 
     private void Attach(DesignSession session)
     {
+        _panelTool?.Cancel();
         ExitSketch();
         _session = session;
         session.Rebuilt += OnRebuilt;
@@ -419,11 +465,31 @@ public sealed class MainWindow : Window
         {
             _viewport.StartSpinIfRequested();
         }
-        if (_simulated || Environment.GetEnvironmentVariable("CHEESECAD_CLICKS") is not { } clicks)
+        var tool = Environment.GetEnvironmentVariable("CHEESECAD_TOOL");
+        var editName = Environment.GetEnvironmentVariable("CHEESECAD_EDIT");
+        var clicks = Environment.GetEnvironmentVariable("CHEESECAD_CLICKS");
+        if (_simulated || (clicks is null && tool is null && editName is null))
         {
             return;
         }
+        clicks ??= "";
         _simulated = true;
+        // CHEESECAD_TOOL=<extrude|hole|fillet|...|measure> opens that dialog; CHEESECAD_EDIT=<feature name> edits a feature.
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (tool == "measure")
+            {
+                OpenMeasure();
+            }
+            else if (tool is not null)
+            {
+                Create(tool);
+            }
+            if (editName is not null && _session.Document.Root.Features.FirstOrDefault(f => f.Name == editName) is { } edited)
+            {
+                EditFeature(edited);
+            }
+        }, TimeSpan.FromMilliseconds(800));
         // CHEESECAD_SKETCH=<sketch name or id> opens that sketch for editing first.
         // (or XY / XZ / YZ for a new sketch on that plane).
         if (Environment.GetEnvironmentVariable("CHEESECAD_SKETCH") is { } sketchName)
@@ -442,12 +508,29 @@ public sealed class MainWindow : Window
         var delay = 1500;
         foreach (var (step, i) in steps.Select((p, i) => (p, i)))
         {
-            var keyStep = step.Split(':') is [var mod, var key] ? (mod switch
+            var keyStep = !step.StartsWith("drag:", StringComparison.Ordinal) && step.Split(':') is [var mod, var key] ? (mod switch
             {
                 "ctrl" => KeyModifiers.Control,
                 "shift" => KeyModifiers.Shift,
                 _ => KeyModifiers.None,
             }, Enum.Parse<Key>(key)) : ((KeyModifiers, Key)?)null;
+            if (step.StartsWith("drag:", StringComparison.Ordinal))
+            {
+                // drag:x1,y1,x2,y2 drags with the left button (tools only).
+                var d = step[5..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                DispatcherTimer.RunOnce(() =>
+                {
+                    var (from, to) = (new Point(d[0], d[1]), new Point(d[2], d[3]));
+                    _viewport.Tool?.PointerMoved(from, KeyModifiers.None);
+                    _viewport.Tool?.PointerPressed(from, KeyModifiers.None, 1);
+                    for (var t = 1; t <= 10; t++)
+                    {
+                        _viewport.Tool?.PointerMoved(from + (to - from) * (t / 10.0), KeyModifiers.None);
+                    }
+                    _viewport.Tool?.PointerReleased(to, KeyModifiers.None);
+                }, TimeSpan.FromMilliseconds(delay + 300 * i));
+                continue;
+            }
             Action action = keyStep is { } k
                 ? () => _viewport.Tool?.KeyDown(k.Item2, k.Item1)
                 : () =>
@@ -463,8 +546,9 @@ public sealed class MainWindow : Window
     {
         // Indices may now point at different topology; keep only whole-body selections that still exist.
         _selection.RemoveWhere(s => s.Kind != PickKind.Body || s.Body >= _session.Bodies.Count);
+        _panelTool?.OnRebuilt();
         UpdateScene();
-        _viewport.SetHighlights(new Highlights(null, [.. _selection]));
+        _viewport.SetHighlights(new Highlights(null, [.. _panelTool?.Highlighted ?? _selection]));
         _browser.Update(_session);
         _parameters.Update(_session);
         _timeline.Update(_session);
@@ -479,6 +563,7 @@ public sealed class MainWindow : Window
     {
         var scene = _session.Bodies
             .Select((b, i) => new SceneBody(b.Geometry, Palette[i % Palette.Length], !_browser.Hidden.Contains(b.Body.Id)))
+            .Concat(_panelTool?.ExtraBodies ?? [])
             .ToList();
         _viewport.SetScene(scene, _fitOnNextBuild && scene.Count > 0);
         if (scene.Count > 0)
@@ -638,6 +723,172 @@ public sealed class MainWindow : Window
         _toolbarHost.Children.Clear();
         UpdateSketchDisplay();
         RefreshCommands();
+    }
+
+    // ---------------------------------------------------------------- feature dialogs
+
+    private void OpenTool(IPanelTool tool)
+    {
+        _panelTool = tool;
+        _viewport.Tool = tool;
+        _panelHost.Children.Add(tool.Panel);
+        tool.OnRebuilt();
+        UpdateScene();
+        _viewport.SetHighlights(new Highlights(null, [.. tool.Highlighted]));
+        RefreshCommands();
+        _viewport.Focus();
+    }
+
+    private void CloseTool()
+    {
+        if (_panelTool is null)
+        {
+            return;
+        }
+        _panelTool = null;
+        _viewport.Tool = null;
+        _panelHost.Children.Clear();
+        UpdateScene();
+        SelectionChanged();
+        RefreshCommands();
+        _viewport.Focus();
+    }
+
+    private void OpenMeasure()
+    {
+        ExitSketch();
+        OpenTool(new MeasureTool(_session, _viewport, _selection, CloseTool));
+    }
+
+    private void EditFeature(Feature feature)
+    {
+        if (feature is SketchFeature)
+        {
+            _panelTool?.Cancel();
+            EnterSketch(feature.Id);
+            return;
+        }
+        if (_panelTool is not null)
+        {
+            ShowMessage("Finish the open dialog first.");
+            return;
+        }
+        ExitSketch();
+        if (_session.Document.Root.Find(feature.Id) is { } current)
+        {
+            OpenTool(new FeatureDialog(_session, _viewport, _handles, current, false, [], CloseTool));
+        }
+    }
+
+    /// <summary>The sketch a new feature should use: the one being edited, else the newest unused one.</summary>
+    private SketchFeature? DefaultSketch(string? preferred, Func<SketchFeature, SketchResult, bool> usable)
+    {
+        if (_session.Result is not { } result)
+        {
+            return null;
+        }
+        var root = _session.Document.Root;
+        var used = FeatureDialog.UsedSketches(_session.Document, null);
+        var candidates = root.Features.Take(root.ActiveCount).OfType<SketchFeature>()
+            .Where(s => !s.Suppressed && result.State.Sketches.TryGetValue(s.Id, out var built) && usable(s, built))
+            .ToList();
+        return candidates.FirstOrDefault(s => s.Id == preferred)
+            ?? candidates.LastOrDefault(s => !used.Contains(s.Id))
+            ?? candidates.LastOrDefault();
+    }
+
+    private List<string> SelectedBodies() =>
+    [
+        .. _selection.Where(p => p.Body < _session.Bodies.Count).Select(p => _session.Bodies[p.Body].Body.Id).Distinct(),
+    ];
+
+    private void Create(string kind)
+    {
+        if (_panelTool is not null || _session.Result is null)
+        {
+            return;
+        }
+        var preferredSketch = _sketchMode?.SketchId;
+        ExitSketch();
+        var bodies = SelectedBodies();
+        if (bodies.Count == 0 && _session.Bodies.Count == 1)
+        {
+            bodies.Add(_session.Bodies[0].Body.Id);
+        }
+        IReadOnlyCollection<PickId> preselection = [];
+        Feature? feature;
+        switch (kind)
+        {
+            case "extrude" or "revolve":
+                if (DefaultSketch(preferredSketch, (_, r) => r.Regions.Count > 0) is not { } profileSketch)
+                {
+                    ShowMessage("Draw a closed profile in a sketch first.");
+                    return;
+                }
+                var profile = new ProfileRef { SketchId = profileSketch.Id };
+                var hasBodies = _session.Bodies.Count > 0;
+                feature = kind == "extrude"
+                    ? new ExtrudeFeature { Profile = profile, Operation = hasBodies ? FeatureOperation.Join : FeatureOperation.NewBody }
+                    : new RevolveFeature
+                    {
+                        Profile = profile,
+                        Operation = hasBodies ? FeatureOperation.Join : FeatureOperation.NewBody,
+                        Axis = profileSketch.Entities.OfType<SketchLine>().FirstOrDefault(l => l.Construction) is { } axis
+                            ? new SketchLineAxis(profileSketch.Id, axis.Id)
+                            : AxisRef.Y,
+                    };
+                break;
+            case "hole":
+                if (DefaultSketch(preferredSketch, (s, _) => s.Entities.OfType<SketchPoint>().Any()) is not { } pointSketch)
+                {
+                    ShowMessage("Holes go at sketch points: sketch on a face, add points, finish the sketch, then Hole.");
+                    return;
+                }
+                feature = new HoleFeature { SketchId = pointSketch.Id };
+                HolePresets.Apply((HoleFeature)feature, HolePresets.All.Single(p => p.Name == "M3 clearance"));
+                break;
+            case "fillet":
+                feature = new FilletFeature { Edges = new EdgeUnion([]), Radius = 1 };
+                preselection = _selection;
+                break;
+            case "chamfer":
+                feature = new ChamferFeature { Edges = new EdgeUnion([]), Distance = 1 };
+                preselection = _selection;
+                break;
+            case "shell":
+                feature = new ShellFeature { OpenFaces = new FaceUnion([]), Thickness = 2 };
+                preselection = _selection;
+                break;
+            case "combine":
+                if (_session.Bodies.Count < 2)
+                {
+                    ShowMessage("Combine needs at least two bodies.");
+                    return;
+                }
+                var target = bodies.FirstOrDefault() ?? _session.Bodies[0].Body.Id;
+                feature = new CombineFeature { Target = target, Tools = [.. bodies.Skip(1)] };
+                break;
+            case "linear" or "circular":
+                var size = bodies.Count > 0 ? _session.Result.State.GetBody(bodies[0]).Shape.Bounds.Size.X : 10;
+                feature = new PatternFeature
+                {
+                    Bodies = bodies,
+                    Kind = kind == "linear" ? PatternKind.Linear : PatternKind.Circular,
+                    Axis = kind == "linear" ? AxisRef.X : AxisRef.Z,
+                    Count = kind == "linear" ? 3 : 6,
+                    Spacing = $"{Ui.Mm(Math.Ceiling(size * 1.2))} mm",
+                };
+                break;
+            case "mirror":
+                feature = new MirrorFeature { Bodies = bodies, Plane = PlaneRef.YZ };
+                break;
+            case "plane":
+                feature = new OffsetPlaneFeature { Base = SelectedPlanarFace() ?? PlaneRef.XY, Offset = 10 };
+                break;
+            default:
+                return;
+        }
+        OpenTool(new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool));
     }
 
     private void RefreshCommands()

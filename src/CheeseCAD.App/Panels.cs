@@ -33,6 +33,10 @@ internal static class Ui
 
     public static string Mm(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
+    /// <summary>"NewBody" → "New body".</summary>
+    public static string Words(string pascal) =>
+        string.Concat(pascal.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
+
     public static string Vec(Vec3 v) => $"({Mm(v.X)}, {Mm(v.Y)}, {Mm(v.Z)})";
 }
 
@@ -410,34 +414,44 @@ public sealed class PropertiesPanel : UserControl
         {
             text.AppendLine($"  total length {Ui.Mm(edges.Sum(e => session.Bodies[e.Body].Body.Edges[e.Index].Length))} mm");
         }
-        if (vertices.Count == 2)
+        if (selection.Count == 2 && selection.All(p => p.Body < session.Bodies.Count))
         {
-            var a = session.Bodies[vertices[0].Body].Body.Shape.Vertices()[vertices[0].Index];
-            var b = session.Bodies[vertices[1].Body].Body.Shape.Vertices()[vertices[1].Index];
-            var d = b - a;
-            text.AppendLine($"  distance {Ui.Mm(d.Length)} mm (Δ {Ui.Mm(Math.Abs(d.X))}, {Ui.Mm(Math.Abs(d.Y))}, {Ui.Mm(Math.Abs(d.Z))})");
-        }
-        if (faces.Count == 2)
-        {
-            var (f1, f2) = (session.Bodies[faces[0].Body].Body.Faces[faces[0].Index], session.Bodies[faces[1].Body].Body.Faces[faces[1].Index]);
-            if (f1.Type == SurfaceType.Plane && f2.Type == SurfaceType.Plane)
+            try
             {
-                var cos = Math.Clamp(Vec3.Dot(f1.Normal, f2.Normal), -1, 1);
-                var angle = Math.Acos(cos) * 180 / Math.PI;
-                text.AppendLine($"  angle between normals {Ui.Mm(angle)}°");
-                if (Math.Abs(Math.Abs(cos) - 1) < 1e-9)
+                var targets = selection.Select(p => p.Kind switch
                 {
-                    text.AppendLine($"  distance {Ui.Mm(Math.Abs(Vec3.Dot(f2.Center - f1.Center, f1.Normal)))} mm (parallel)");
+                    PickKind.Face => new MeasureTarget(session.Bodies[p.Body].Body, TopologyKind.Face, p.Index),
+                    PickKind.Edge => new MeasureTarget(session.Bodies[p.Body].Body, TopologyKind.Edge, p.Index),
+                    PickKind.Vertex => new MeasureTarget(session.Bodies[p.Body].Body, TopologyKind.Vertex, p.Index),
+                    _ => MeasureTarget.Whole(session.Bodies[p.Body].Body),
+                }).ToList();
+                foreach (var (label, value) in Model.Measure.Of(targets))
+                {
+                    text.AppendLine($"  {label.ToLowerInvariant()} {value}");
                 }
+            }
+            catch (KernelException e)
+            {
+                text.AppendLine($"  ({e.Message})");
             }
         }
     }
 }
 
-/// <summary>The feature timeline along the bottom, Fusion style.</summary>
+/// <summary>
+/// The feature timeline along the bottom, Fusion style. Drag a feature to reorder it,
+/// drag the amber marker to roll back; double-click edits.
+/// </summary>
 public sealed class TimelineStrip : UserControl
 {
+    private const double DragThreshold = 6;
+    private static readonly IBrush MarkerBrush = new SolidColorBrush(Color.FromRgb(240, 170, 40));
     private readonly StackPanel _items = new() { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(6, 4) };
+    private readonly List<(Feature Feature, Control Item)> _features = [];
+    private Border _marker = new();
+    private Control? _pressed;
+    private Point _pressedAt;
+    private bool _dragging;
 
     public TimelineStrip()
     {
@@ -454,39 +468,82 @@ public sealed class TimelineStrip : UserControl
     public event Action<Feature>? SuppressToggled;
     public event Action<Feature>? DeleteRequested;
 
-    /// <summary>Double-click or "Edit sketch" on a sketch.</summary>
+    /// <summary>Double-click or "Edit" on a feature.</summary>
     public event Action<Feature>? EditRequested;
+
+    /// <summary>A feature dragged to a new timeline index.</summary>
+    public event Action<Feature, int>? MoveRequested;
+
+    /// <summary>The roll-back marker moved: features from this index on are rolled back (null = end).</summary>
+    public event Action<int?>? MarkerMoved;
 
     public void Update(DesignSession session)
     {
         _items.Children.Clear();
+        _features.Clear();
         var statuses = session.Result?.Features.ToDictionary(f => f.FeatureId) ?? [];
-        foreach (var feature in session.Document.Root.Features)
+        var root = session.Document.Root;
+        var active = root.ActiveCount;
+        _marker = new Border
         {
+            Width = 5,
+            Background = MarkerBrush,
+            CornerRadius = new CornerRadius(2),
+            Margin = new Thickness(2, 0),
+            Cursor = new Cursor(StandardCursorType.SizeWestEast),
+        };
+        ToolTip.SetTip(_marker, "Roll-back marker: drag to roll the timeline back or forward");
+        Hook(_marker, null);
+
+        for (var index = 0; index < root.Features.Count; index++)
+        {
+            if (index == active)
+            {
+                _items.Children.Add(_marker);
+            }
+            var feature = root.Features[index];
             var status = statuses.GetValueOrDefault(feature.Id);
-            var border = status?.State switch
+            var problem = status?.State is FeatureState.Error or FeatureState.Warning;
+            var problemBrush = status?.State == FeatureState.Error ? Ui.ErrorBrush : Ui.WarningBrush;
+            var content = new Grid
             {
-                FeatureState.Error => Ui.ErrorBrush,
-                FeatureState.Warning => Ui.WarningBrush,
-                _ => new SolidColorBrush(Color.FromRgb(70, 74, 82)),
-            };
-            var button = new Button
-            {
-                Content = new StackPanel
+                Children =
                 {
-                    Children =
+                    new StackPanel
                     {
-                        new TextBlock { Text = Glyph(feature.DisplayType), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = feature.Name, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
+                        Children =
+                        {
+                            new TextBlock { Text = Glyph(feature.DisplayType), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center },
+                            new TextBlock { Text = feature.Name, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
+                        },
+                    },
+                    new TextBlock
+                    {
+                        Text = status?.State == FeatureState.Error ? "✖" : "⚠",
+                        Foreground = problemBrush,
+                        FontSize = 10,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        IsVisible = problem,
                     },
                 },
-                BorderBrush = border,
-                BorderThickness = new Thickness(status?.State is FeatureState.Error or FeatureState.Warning ? 2 : 1),
+            };
+            var item = new Border
+            {
+                Child = content,
+                BorderBrush = problem ? problemBrush : new SolidColorBrush(Color.FromRgb(70, 74, 82)),
+                BorderThickness = new Thickness(problem ? 2 : 1),
+                Background = new SolidColorBrush(Color.FromRgb(52, 55, 61)),
+                CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(6, 2),
                 MinWidth = 58,
-                Opacity = feature.Suppressed ? 0.45 : 1,
+                Opacity = feature.Suppressed || index >= active ? 0.4 : 1,
             };
             var tip = $"{feature.DisplayType} {feature.Name} ({feature.Id})";
+            if (index >= active)
+            {
+                tip += "\nRolled back (after the marker)";
+            }
             if (status is not null)
             {
                 tip += $"\n{status.State}, {status.Duration.TotalMilliseconds:F1} ms{(status.FromCache ? " (cached)" : "")}";
@@ -494,24 +551,105 @@ public sealed class TimelineStrip : UserControl
                 {
                     tip += "\n" + status.Message;
                 }
+                if (problem)
+                {
+                    tip += "\nDouble-click to edit and repair its references.";
+                }
             }
-            ToolTip.SetTip(button, tip);
-            button.Click += (_, _) => FeatureClicked?.Invoke(feature);
+            ToolTip.SetTip(item, tip);
+            Hook(item, feature);
+
+            var edit = new MenuItem { Header = feature is SketchFeature ? "Edit sketch" : "Edit" };
+            edit.Click += (_, _) => EditRequested?.Invoke(feature);
+            var rollHere = new MenuItem { Header = "Roll back to here" };
+            var position = index + 1;
+            rollHere.Click += (_, _) => MarkerMoved?.Invoke(position >= root.Features.Count ? null : position);
+            var rollEnd = new MenuItem { Header = "Roll to end", IsEnabled = root.Marker is not null };
+            rollEnd.Click += (_, _) => MarkerMoved?.Invoke(null);
             var suppress = new MenuItem { Header = feature.Suppressed ? "Unsuppress" : "Suppress" };
             suppress.Click += (_, _) => SuppressToggled?.Invoke(feature);
             var delete = new MenuItem { Header = "Delete" };
             delete.Click += (_, _) => DeleteRequested?.Invoke(feature);
-            var menu = new ContextMenu { Items = { suppress, delete } };
-            if (feature is SketchFeature)
-            {
-                var edit = new MenuItem { Header = "Edit sketch" };
-                edit.Click += (_, _) => EditRequested?.Invoke(feature);
-                menu.Items.Insert(0, edit);
-                button.DoubleTapped += (_, _) => EditRequested?.Invoke(feature);
-            }
-            button.ContextMenu = menu;
-            _items.Children.Add(button);
+            item.ContextMenu = new ContextMenu { Items = { edit, new Separator(), rollHere, rollEnd, new Separator(), suppress, delete } };
+            _features.Add((feature, item));
+            _items.Children.Add(item);
         }
+        if (active >= root.Features.Count)
+        {
+            _items.Children.Add(_marker);
+        }
+    }
+
+    private void Hook(Control control, Feature? feature)
+    {
+        control.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+            {
+                return;
+            }
+            if (feature is not null && e.ClickCount == 2)
+            {
+                EditRequested?.Invoke(feature);
+                e.Handled = true;
+                return;
+            }
+            _pressed = control;
+            _pressedAt = e.GetPosition(_items);
+            _dragging = false;
+            e.Pointer.Capture(control);
+            e.Handled = true;
+        };
+        control.PointerMoved += (_, e) =>
+        {
+            if (_pressed != control)
+            {
+                return;
+            }
+            var at = e.GetPosition(_items);
+            if (!_dragging && Math.Abs(at.X - _pressedAt.X) > DragThreshold)
+            {
+                _dragging = true;
+                control.Opacity = 0.6;
+            }
+            if (_dragging)
+            {
+                control.RenderTransform = new TranslateTransform(at.X - _pressedAt.X, 0);
+            }
+        };
+        control.PointerReleased += (_, e) =>
+        {
+            if (_pressed != control)
+            {
+                return;
+            }
+            _pressed = null;
+            e.Pointer.Capture(null);
+            control.RenderTransform = null;
+            if (!_dragging)
+            {
+                if (feature is not null)
+                {
+                    FeatureClicked?.Invoke(feature);
+                }
+                return;
+            }
+            // The drop slot: how many features lie left of the pointer.
+            var x = e.GetPosition(_items).X;
+            var slot = _features.Count(f => f.Item != control && f.Item.Bounds.Center.X < x);
+            if (feature is null)
+            {
+                MarkerMoved?.Invoke(slot >= _features.Count ? null : slot);
+            }
+            else if (slot != _features.FindIndex(f => f.Feature == feature))
+            {
+                MoveRequested?.Invoke(feature, slot);
+            }
+            else
+            {
+                control.Opacity = 1;
+            }
+        };
     }
 
     private static string Glyph(string type) => type switch
@@ -524,6 +662,9 @@ public sealed class TimelineStrip : UserControl
         "Shell" => "▢",
         "Combine" => "⊕",
         "Plane" => "▱",
+        "Hole" => "◎",
+        "Pattern" => "⁙",
+        "Mirror" => "⇋",
         _ => "•",
     };
 }

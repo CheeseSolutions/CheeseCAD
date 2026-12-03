@@ -55,6 +55,33 @@ public sealed class DesignSession
         _ = RebuildAsync();
     }
 
+    /// <summary>
+    /// Changes the document without an undo step and rebuilds: live preview while a
+    /// dialog is open. The dialog ends with <see cref="CommitSince"/> or <see cref="Revert"/>.
+    /// </summary>
+    public void Preview(Action<Document> change)
+    {
+        change(Document);
+        SetDirty(true);
+        _ = RebuildAsync();
+    }
+
+    /// <summary>Records everything changed since <paramref name="snapshot"/> as one undo step.</summary>
+    public void CommitSince(string name, string snapshot)
+    {
+        Document.CommitSince(name, snapshot);
+        SetDirty(true);
+        _ = RebuildAsync();
+    }
+
+    /// <summary>Drops the changes since <paramref name="snapshot"/>.</summary>
+    public void Revert(string snapshot, bool wasDirty)
+    {
+        Document.Revert(snapshot);
+        SetDirty(wasDirty);
+        _ = RebuildAsync();
+    }
+
     public void Undo()
     {
         if (Document.CanUndo)
@@ -149,7 +176,7 @@ public sealed class DesignSession
     }
 
     /// <summary>Display geometry, cached per shape so unchanged bodies aren't re-tessellated.</summary>
-    private static BodyGeometry GeometryFor(Shape shape) =>
+    internal static BodyGeometry GeometryFor(Shape shape) =>
         GeometryCache.GetValue(shape, s =>
         {
             var size = s.Bounds.Size;

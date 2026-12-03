@@ -193,8 +193,35 @@ public sealed class FeatureEditingTests
         Assert.Contains(("Angle", "0°"), distance);
 
         var holes = Measure.Of([new MeasureTarget(body, TopologyKind.Face, walls[0]), new MeasureTarget(body, TopologyKind.Face, walls[1])]);
-        Assert.Contains(("Centre to centre", "20 mm"), holes);
+        Assert.Contains(("Axis to axis", "20 mm"), holes);
+        Assert.Contains(("Angle", "0°"), holes);
         Assert.Contains(("Diameter", "3.4 mm"), Measure.Of([new MeasureTarget(body, TopologyKind.Face, walls[0])]));
         Assert.Contains(Measure.Of([MeasureTarget.Whole(body)]), l => l.Label == "Volume");
+    }
+
+    [Fact]
+    public void Picked_faces_and_edges_become_exact_named_references()
+    {
+        var (doc, _) = BoxWithPoints();
+        doc.Root.Add(new PatternFeature { Bodies = ["f2"], Axis = AxisRef.X, Count = 2, Spacing = 50 });
+        var state = Ok(doc).State;
+        var body = state.Bodies.Single();
+
+        for (var i = 0; i < body.Faces.Count; i++)
+        {
+            var query = PickQueries.Face(state, body.Id, i);
+            Assert.NotNull(query);
+            Assert.Equal(i, Assert.Single(query.Resolve(state)).Index);
+        }
+        var resolved = 0;
+        for (var i = 0; i < body.Edges.Count; i++)
+        {
+            if (PickQueries.Edge(state, body.Id, i) is { } query)
+            {
+                Assert.Equal(i, Assert.Single(query.Resolve(state)).Index);
+                resolved++;
+            }
+        }
+        Assert.Equal(body.Edges.Count, resolved);
     }
 }

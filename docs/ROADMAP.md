@@ -101,7 +101,7 @@ vertices (fixed, not associative yet), long-press disambiguation list, lasso.
 Deferred to a UX pass: Esc behaviour, command-first constraint tools (pick the
 constraint, then the items), icons, glyph clutter.
 
-## M5 — Interactive features and timeline editing
+## M5 — Interactive features and timeline editing ✅ (2026-12-03)
 
 - Feature dialogs with live preview and on-canvas drag handles: extrude, revolve,
   fillet, chamfer, shell, hole (simple/counterbore/countersink, M-size presets),
@@ -109,6 +109,25 @@ constraint, then the items), icons, glyph clutter.
 - Timeline: roll-back marker, edit past features, suppress, reorder, error badges,
   reference repair UI.
 - Measure tool (distance, angle, area, bounding box).
+
+Progress (2026-12-03): new features Hole (at sketch points; presets for
+clearance, counterbore, countersink and heat-set inserts), Pattern (linear,
+circular; joined or new bodies) and Mirror, also in the scripting API. Dialogs
+edit the document without undo steps and rebuild live; OK commits everything as
+one undo step, Cancel reverts. Picks become named references (`PickQueries`:
+face names, narrowed by position when names repeat, edges as "between two
+faces"), so they survive upstream edits. While a selection field is active the
+timeline rolls back to the feature's input; sketch profiles are shown as
+pickable surfaces. Drag handles for extrude distance, plane offset, hole depth
+and pattern spacing. Timeline marker (persisted, new features insert there),
+drag to reorder with dependency checks, error/warning badges, repair by
+re-picking in the edit dialog. Measure (one or two picks) in the model layer,
+used by the Measure tool and the selection panel.
+
+Not yet: handles for angles and radii; placing holes by clicking a face (they
+use sketch points); picking sketch lines in the view as axes (offered in the
+axis list instead); the edit dialog shows a broken reference only once picking
+starts.
 
 ## M6 — v0.1: usable for simple solid work
 
