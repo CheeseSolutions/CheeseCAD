@@ -858,6 +858,31 @@ public sealed class MainWindow : Window
         var delay = 1500;
         foreach (var (step, i) in steps.Select((p, i) => (p, i)))
         {
+            // move:x,y moves the pointer; type:text fills the focused text box; box:Key presses a key in it.
+            if (step.StartsWith("move:", StringComparison.Ordinal) || step.StartsWith("type:", StringComparison.Ordinal) || step.StartsWith("box:", StringComparison.Ordinal))
+            {
+                var (kind, arg) = (step[..step.IndexOf(':')], step[(step.IndexOf(':') + 1)..]);
+                DispatcherTimer.RunOnce(() =>
+                {
+                    if (kind == "move")
+                    {
+                        var m = arg.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                        _viewport.Tool?.PointerMoved(new Point(m[0], m[1]), KeyModifiers.None);
+                    }
+                    else if (FocusManager?.GetFocusedElement() is TextBox box)
+                    {
+                        if (kind == "type")
+                        {
+                            box.Text = arg;
+                        }
+                        else
+                        {
+                            box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Enum.Parse<Key>(arg) });
+                        }
+                    }
+                }, TimeSpan.FromMilliseconds(delay + 300 * i));
+                continue;
+            }
             var keyStep = !step.StartsWith("drag:", StringComparison.Ordinal) && step.Split(':') is [var mod, var key] ? (mod switch
             {
                 "ctrl" => KeyModifiers.Control,

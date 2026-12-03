@@ -172,7 +172,11 @@ public sealed partial class SketchEditor
     }
 
     /// <summary>What the active tool expects next.</summary>
-    public string Hint => _tool switch
+    public string Hint => DrawInputs.Count > 0
+        ? ToolHint + " Or type sizes: Tab moves between them, Enter places."
+        : ToolHint;
+
+    private string ToolHint => _tool switch
     {
         SketchTool.Line => _clicks.Count == 0 ? "Line: click the start point." : "Line: click the next point; Enter or Esc ends the chain.",
         SketchTool.Rectangle => _clicks.Count == 0 ? "Rectangle: click the first corner." : "Rectangle: click the opposite corner.",
@@ -284,7 +288,7 @@ public sealed partial class SketchEditor
         }
         else if (_tool is not (SketchTool.Select or SketchTool.Dimension or SketchTool.Constrain))
         {
-            Snap = SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null);
+            Snap = Constrained(SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null));
             Preview = BuildPreview(Snap.Position);
         }
         Changed?.Invoke();
@@ -684,6 +688,7 @@ public sealed partial class SketchEditor
         _chainFirst = null;
         Preview = [];
         Snap = null;
+        ClearInputs();
     }
 
     private void Click(SnapResult snap)
@@ -696,6 +701,7 @@ public sealed partial class SketchEditor
         _clicks.Add(p);
         _snaps.Add(snap);
         Message = null;
+        DrawStep++;
         switch (_tool)
         {
             case SketchTool.ThreePointArc when _clicks.Count == 3:
@@ -821,6 +827,7 @@ public sealed partial class SketchEditor
             {
                 constraints.Add(new VerticalConstraint { Id = f.NewConstraintId(), A = lineId });
             }
+            LineDimensions(f, constraints, lineId);
         });
         if (!ok)
         {
@@ -836,6 +843,7 @@ public sealed partial class SketchEditor
             return;
         }
         _chainEnd = $"{lineId}.end";
+        ClearInputs();
         _clicks.RemoveAt(0);
         _snaps.RemoveAt(0);
         _snaps[0] = _snaps[0] with { PointRef = _chainEnd, CurveRef = null };
@@ -879,6 +887,14 @@ public sealed partial class SketchEditor
                 constraints.AddRange(Inferred(f, first, $"{ids[0]}.start"));
             }
             constraints.AddRange(Inferred(f, second, $"{ids[2]}.start"));
+            if (Locked("Width", out var width))
+            {
+                constraints.Add(new DistanceDimension { Id = f.NewConstraintId(), A = $"{ids[0]}.start", B = $"{ids[0]}.end", Value = width.Text });
+            }
+            if (Locked("Height", out var height))
+            {
+                constraints.Add(new DistanceDimension { Id = f.NewConstraintId(), A = $"{ids[1]}.start", B = $"{ids[1]}.end", Value = height.Text });
+            }
         });
         ResetTool();
     }
@@ -895,6 +911,10 @@ public sealed partial class SketchEditor
             if (rim.PointRef is { } through)
             {
                 constraints.Add(new PointOnConstraint { Id = f.NewConstraintId(), Point = through, Curve = id });
+            }
+            if (Locked("Diameter", out var diameter))
+            {
+                constraints.Add(new DiameterDimension { Id = f.NewConstraintId(), Curve = id, Value = diameter.Text });
             }
         });
         ResetTool();
@@ -930,6 +950,10 @@ public sealed partial class SketchEditor
             if (end.PointRef is { } p)
             {
                 constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{id}.end", B = p });
+            }
+            if (Locked("Radius", out var lockedRadius))
+            {
+                constraints.Add(new RadiusDimension { Id = f.NewConstraintId(), Curve = id, Value = lockedRadius.Text });
             }
         });
         ResetTool();

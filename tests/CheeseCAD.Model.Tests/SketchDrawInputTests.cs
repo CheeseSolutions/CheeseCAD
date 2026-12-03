@@ -1,0 +1,114 @@
+using CheeseCAD.Kernel;
+using CheeseCAD.Model.Features;
+using CheeseCAD.Model.Sketching;
+using CheeseCAD.Model.Sketching.Editing;
+
+namespace CheeseCAD.Model.Tests;
+
+/// <summary>Typing sizes while drawing (Fusion-style value boxes, Tab between them).</summary>
+public sealed class SketchDrawInputTests
+{
+    private const double Pixel = 0.1;
+
+    private static (Document Doc, SketchEditor Editor) NewSketch()
+    {
+        var doc = new Document();
+        doc.Parameters.Add(new Parameter { Name = "wall", Expression = "2 mm" });
+        var sketch = doc.Root.Add(new SketchFeature());
+        return (doc, new SketchEditor(doc, sketch.Id));
+    }
+
+    private static void Move(SketchEditor editor, double x, double y) => editor.PointerMoved(new Vec2(x, y), Pixel);
+
+    private static void Click(SketchEditor editor, double x, double y)
+    {
+        Move(editor, x, y);
+        editor.PointerPressed(new Vec2(x, y), Pixel, false);
+        editor.PointerReleased(new Vec2(x, y), Pixel, false);
+    }
+
+    [Fact]
+    public void Circle_diameter_typed_while_drawing_becomes_a_dimension()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Circle;
+        Assert.Empty(editor.DrawInputs);
+        Click(editor, 10, 10);
+        Move(editor, 13, 14);
+
+        var input = Assert.Single(editor.DrawInputs);
+        Assert.Equal("Diameter", input.Name);
+        Assert.Equal("10 mm", input.Text);
+
+        Assert.True(editor.LockInput(0, "24"));
+        Assert.Equal("24 mm", editor.DrawInputs[0].Text);
+        Move(editor, 40, 10);
+        Assert.True(editor.PlaceAtInputs());
+
+        var circle = Assert.IsType<CircleCurve>(Assert.Single(editor.Solution.Curves.Values));
+        Assert.Equal(12, circle.Radius, 6);
+        Assert.Equal("24 mm", Assert.IsType<DiameterDimension>(Assert.Single(editor.Feature.Constraints)).Value.Text);
+        Assert.Empty(editor.DrawInputs);
+    }
+
+    [Fact]
+    public void Rectangle_takes_typed_width_and_the_cursor_for_height()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Rectangle;
+        Click(editor, 0, 0);
+        Move(editor, -5, 7);
+        Assert.Equal(["Width", "Height"], editor.DrawInputs.Select(i => i.Name));
+
+        editor.LockInput(0, "wall * 10");
+        editor.NextInput();
+        Assert.Equal(1, editor.ActiveInput);
+        Move(editor, -5, 7);
+        Click(editor, -5, 7);
+
+        var xs = editor.Solution.Curves.Values.OfType<LineCurve>().SelectMany(l => new[] { l.Start.X, l.End.X }).ToList();
+        Assert.Equal(-20, xs.Min(), 6);
+        Assert.Equal(0, xs.Max(), 6);
+        var width = Assert.Single(editor.Feature.Constraints.OfType<DistanceDimension>());
+        Assert.Equal("wall * 10", width.Value.Text);
+    }
+
+    [Fact]
+    public void Line_length_and_angle_typed_become_dimensions()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Line;
+        Click(editor, 0, 0);
+        Move(editor, 10, 3);
+        editor.LockInput(0, "20");
+        editor.LockInput(1, "30");
+        Assert.True(editor.PlaceAtInputs());
+
+        var line = Assert.IsType<LineCurve>(Assert.Single(editor.Solution.Curves.Values));
+        Assert.Equal(20 * Math.Cos(Math.PI / 6), line.End.X, 4);
+        Assert.Equal(10, line.End.Y, 4);
+        Assert.Contains(editor.Feature.Constraints, c => c is AngleDimension { A: "x-axis", Value.Text: "30 deg" });
+        Assert.Contains(editor.Feature.Constraints, c => c is DistanceDimension { Value.Text: "20 mm" });
+        // The chain goes on with fresh, unlocked sizes.
+        Move(editor, 30, 30);
+        Assert.All(editor.DrawInputs, i => Assert.Null(i.Locked));
+    }
+
+    [Fact]
+    public void Line_angle_of_zero_is_a_horizontal_constraint_and_bad_values_are_refused()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Line;
+        Click(editor, 0, 0);
+        Move(editor, 10, 3);
+        Assert.False(editor.LockInput(0, "-5"));
+        Assert.False(editor.LockInput(0, "nope + 1"));
+        Assert.True(editor.LockInput(1, "0"));
+        Click(editor, 10, 3);
+
+        Assert.Contains(editor.Feature.Constraints, c => c is HorizontalConstraint);
+        var line = Assert.IsType<LineCurve>(Assert.Single(editor.Solution.Curves.Values));
+        Assert.Equal(10, line.End.X, 4);
+        Assert.Equal(0, line.End.Y, 4);
+    }
+}

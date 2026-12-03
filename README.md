@@ -86,6 +86,7 @@ Double-click a sketch in the browser or timeline to edit it.
 |---|---|
 | Line chain / rectangle / centre rectangle / circle / arc / point | L / R / Shift+R / C / A / P |
 | 3-point arc, tangent arc (from a line/arc end) | Shift+A, toolbar |
+| Type sizes while drawing (line length/angle, rectangle width/height, circle diameter, arc radius): typed ones are fixed and become dimensions, the cursor sets the rest | type in the box by the preview; Tab next box, Enter place |
 | Fillet a corner of two lines (then type the radius) | Shift+F |
 | Trim the piece between intersections / extend a line | T / E |
 | Offset the selection (chains stay joined; one parameter drives it) | O, then type the distance |
@@ -94,7 +95,7 @@ Double-click a sketch in the browser or timeline to edit it.
 | End the line chain / leave the tool (back to selecting), then clear the selection | Enter / Esc, Esc |
 | Select, add to selection | click, Ctrl/Shift + click |
 | Box select (window ➜ / crossing ⬅) | drag on empty space left-to-right / right-to-left |
-| Next of several items under the cursor | Tab, or hold the button still for a list |
+| Next of several items under the cursor (when not drawing) | Tab, or hold the button still for a list |
 | Lasso instead of box | toolbar ▸ Lasso |
 | Move geometry (solver keeps constraints) | drag a point or curve |
 | Dimension: click a line, circle, arc, or two items, then click where the label goes, then type the value (plain numbers are mm) | D (with a fitting selection: at once); double-click a dimension to edit it, drag its label to move it |

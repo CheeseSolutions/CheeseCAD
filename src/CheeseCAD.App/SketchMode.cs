@@ -33,6 +33,11 @@ public sealed class SketchMode : IViewportTool, IDisposable
     private readonly Dictionary<SketchTool, Button> _toolButtons = [];
     private readonly Dictionary<ConstraintCommand, Button> _constraintButtons = [];
     private TextBox? _dimensionBox;
+    private readonly List<TextBox> _inputBoxes = [];
+    /// <summary>The text each value box was last given; anything else in it was typed.</summary>
+    private readonly Dictionary<TextBox, string> _shownText = [];
+    private string _inputStage = "";
+    private int _shownActive = -1;
     private Border? _pickList;
     private IDisposable? _longPress;
     private Point _pressAt;
@@ -205,6 +210,9 @@ public sealed class SketchMode : IViewportTool, IDisposable
             case Key.Enter:
                 Editor.Finish();
                 return true;
+            case Key.Tab when _inputBoxes.Count > 0:
+                Editor.NextInput();
+                return true;
             case Key.Tab:
                 Editor.CycleCandidates();
                 return true;
@@ -364,6 +372,150 @@ public sealed class SketchMode : IViewportTool, IDisposable
                 _viewport.Focus();
             }
         }
+    }
+
+    // ---------------------------------------------------------------- sizes while drawing
+
+    private static readonly IBrush LockedBorder = new SolidColorBrush(Color.FromRgb(255, 200, 60));
+
+    /// <summary>
+    /// Value boxes for the shape being drawn (Fusion-style): they follow the preview, show
+    /// its live sizes, and what's typed in them fixes that size (Tab: next box, Enter: place).
+    /// </summary>
+    private void SyncInputs()
+    {
+        var inputs = Editor.DrawInputs;
+        var stage = inputs.Count == 0 ? "" : $"{Editor.DrawStep}:{string.Join(",", inputs.Select(i => i.Name))}";
+        if (stage != _inputStage)
+        {
+            var hadFocus = _inputBoxes.Any(b => b.IsFocused);
+            RemoveInputBoxes();
+            _inputStage = stage;
+            for (var i = 0; i < inputs.Count; i++)
+            {
+                _inputBoxes.Add(InputBox(i, inputs[i]));
+            }
+            _shownActive = -1;
+            if (inputs.Count == 0 && hadFocus)
+            {
+                _viewport.Focus();
+            }
+        }
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            var (box, input) = (_inputBoxes[i], inputs[i]);
+            if (ToScreen(input.Anchor) is { } at)
+            {
+                Canvas.SetLeft(box, at.X - box.Width / 2);
+                Canvas.SetTop(box, at.Y - 13);
+            }
+            if (!Typed(box) && box.Text != input.Text)
+            {
+                box.Text = input.Text;
+                _shownText[box] = input.Text;
+                if (box.IsFocused)
+                {
+                    box.SelectAll();
+                }
+            }
+            box.BorderBrush = input.Locked is null ? Brushes.Gray : LockedBorder;
+            box.FontWeight = input.Locked is null ? FontWeight.Normal : FontWeight.SemiBold;
+        }
+        if (inputs.Count > 0 && Editor.ActiveInput != _shownActive && Editor.ActiveInput < _inputBoxes.Count)
+        {
+            _shownActive = Editor.ActiveInput;
+            var active = _inputBoxes[_shownActive];
+            // New boxes get into the visual tree on the next layout pass.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_inputBoxes.Contains(active))
+                {
+                    active.Focus();
+                    active.SelectAll();
+                }
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private TextBox InputBox(int index, DrawInput input)
+    {
+        var box = new TextBox
+        {
+            Width = input.IsAngle ? 76 : 88,
+            MinHeight = 24,
+            FontSize = 12,
+            Padding = new Thickness(5, 2),
+            Background = new SolidColorBrush(Color.FromArgb(235, 24, 26, 30)),
+            Text = input.Text,
+        };
+        ToolTip.SetTip(box, $"{input.Name}: type a value or expression (plain numbers are {(input.IsAngle ? "degrees" : "mm")}), "
+            + "e.g. 20, 1 in, wall * 2. Tab: next size · Enter: place · Esc: stop drawing. Typed sizes become dimensions.");
+        _shownText[box] = input.Text;
+        box.GotFocus += (_, _) =>
+        {
+            if (_inputBoxes.IndexOf(box) is >= 0 and var i)
+            {
+                _shownActive = i;
+                Editor.SelectInput(i);
+            }
+        };
+        box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            switch (e.Key)
+            {
+                case Key.Tab:
+                    if (Commit(index, box))
+                    {
+                        Editor.NextInput();
+                    }
+                    e.Handled = true;
+                    break;
+                case Key.Enter:
+                    if (Commit(index, box))
+                    {
+                        Editor.PlaceAtInputs();
+                    }
+                    e.Handled = true;
+                    break;
+                case Key.Escape:
+                    Editor.Cancel();
+                    _viewport.Focus();
+                    e.Handled = true;
+                    break;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _inputLayer.Children.Add(box);
+        return box;
+    }
+
+    /// <summary>Fixes the size typed into a box (if anything was typed); false if it isn't a valid value.</summary>
+    private bool Commit(int index, TextBox box)
+    {
+        if (!Typed(box))
+        {
+            return true;
+        }
+        if (!Editor.LockInput(index, box.Text ?? ""))
+        {
+            box.SelectAll();
+            return false;
+        }
+        // Shown again from the editor (as the locked value) from now on.
+        _shownText[box] = box.Text ?? "";
+        return true;
+    }
+
+    private bool Typed(TextBox box) => _shownText.TryGetValue(box, out var shown) && (box.Text ?? "") != shown;
+
+    private void RemoveInputBoxes()
+    {
+        foreach (var box in _inputBoxes)
+        {
+            _inputLayer.Children.Remove(box);
+        }
+        _inputBoxes.Clear();
+        _shownText.Clear();
+        _inputStage = "";
     }
 
     // ---------------------------------------------------------------- pick list
@@ -612,6 +764,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var hover = Editor.Candidates.Count > 1 ? $" · {Editor.CandidateIndex % Editor.Candidates.Count + 1}/{Editor.Candidates.Count} under cursor (Tab)" : "";
         var hint = _projecting ? "Project: click model edges or vertices; Esc ends." : Editor.Message ?? Editor.Hint;
         _status.Text = $"{name} · {state}{selection}{hover} — {hint}";
+        SyncInputs();
         _status.Foreground = solution.Conflicting.Count > 0 ? Brushes.OrangeRed : Brushes.LightGray;
         _overlay.InvalidateVisual();
     }
@@ -629,6 +782,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     public void Dispose()
     {
+        RemoveInputBoxes();
         CloseDimensionBox(focusViewport: false);
         ClosePickList();
         CancelLongPress();
