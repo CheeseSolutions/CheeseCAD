@@ -162,6 +162,15 @@ public sealed class Shape : IDisposable
             }
         });
 
+    /// <summary>True if this face strictly contains <paramref name="point"/> (which should lie on its surface).</summary>
+    public unsafe bool Contains(Vec3 point)
+    {
+        var p = stackalloc double[3];
+        point.CopyTo(p);
+        OcctNative.Check(OcctNative.FaceContains(_handle, p, out var inside));
+        return inside != 0;
+    }
+
     /// <summary>Unites planar faces, removing edges they share.</summary>
     public static unsafe Shape FuseFaces(IReadOnlyList<Shape> faces) =>
         WithHandles(faces, (p, n) => From(OcctNative.FuseFaces(p, n, out var h), h));

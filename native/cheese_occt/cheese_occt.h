@@ -110,6 +110,8 @@ CC_API int32_t cc_transform(const cc_shape* shape, const double* matrix, cc_shap
 // Splits the plane (origin, normal, x direction: double[9]) by the given edges, which
 // must lie in it, and returns every closed region as a planar face, holes included.
 CC_API int32_t cc_planar_regions(const cc_shape* const* edges, int32_t count, const double* plane, cc_list** out);
+// Classifies a point against a face: writes 1 if strictly inside, 0 otherwise.
+CC_API int32_t cc_face_contains(const cc_shape* face, const double* point, int32_t* inside);
 // Unites planar faces into as few faces as possible (shared edges removed).
 CC_API int32_t cc_fuse_faces(const cc_shape* const* faces, int32_t count, cc_shape** out);
 // For each edge of `shape` (TopExp order) writes the index of the input edge that

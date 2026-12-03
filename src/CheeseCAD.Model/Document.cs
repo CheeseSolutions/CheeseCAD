@@ -1,0 +1,197 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Regeneration;
+using CheeseCAD.Model.Serialization;
+
+namespace CheeseCAD.Model;
+
+/// <summary>
+/// A CheeseCAD document: user parameters and a root component with its timeline.
+/// Changes made through <see cref="Transact"/> can be undone. Saved as a
+/// <c>.cheese</c> zip containing <c>document.json</c> (or as plain <c>.json</c>).
+/// </summary>
+public sealed class Document
+{
+    public const int FormatVersion = 1;
+
+    private readonly Regenerator _regenerator = new();
+    private readonly Stack<(string Name, string Json)> _undo = new();
+    private readonly Stack<(string Name, string Json)> _redo = new();
+
+    // Sections written by newer versions or other workspaces; kept untouched on save.
+    private Dictionary<string, JsonNode?> _extraSections = new(StringComparer.Ordinal);
+
+    public List<Parameter> Parameters { get; private set; } = [];
+
+    public Component Root { get; private set; } = new();
+
+    /// <summary>Raised after any transaction, undo or redo.</summary>
+    public event Action? Changed;
+
+    // ---------------------------------------------------------------- parameters
+
+    /// <summary>Adds or replaces a user parameter.</summary>
+    public Parameter SetParameter(string name, Expr expression, string? comment = null)
+    {
+        if (!ParameterEvaluator.IsValidName(name))
+        {
+            throw new ExpressionException($"'{name}' is not a valid parameter name.");
+        }
+        var existing = Parameters.Find(p => p.Name == name);
+        if (existing is not null)
+        {
+            existing.Expression = expression;
+            existing.Comment = comment ?? existing.Comment;
+            return existing;
+        }
+        var parameter = new Parameter { Name = name, Expression = expression, Comment = comment };
+        Parameters.Add(parameter);
+        return parameter;
+    }
+
+    public ParameterValues EvaluateParameters(IReadOnlyDictionary<string, Expr>? overrides = null) =>
+        ParameterEvaluator.Evaluate(Parameters, overrides);
+
+    // ---------------------------------------------------------------- regeneration
+
+    /// <summary>Regenerates the root component, reusing cached feature results where nothing changed.</summary>
+    public RegenResult Regenerate(IReadOnlyDictionary<string, Expr>? parameterOverrides = null) =>
+        _regenerator.Run(Root, EvaluateParameters(parameterOverrides));
+
+    // ---------------------------------------------------------------- undo
+
+    /// <summary>Runs <paramref name="change"/> as one undoable step.</summary>
+    public void Transact(string name, Action change)
+    {
+        var before = ToJson();
+        try
+        {
+            change();
+        }
+        catch
+        {
+            Restore(before);
+            throw;
+        }
+        _undo.Push((name, before));
+        _redo.Clear();
+        Changed?.Invoke();
+    }
+
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+    public string? UndoName => _undo.TryPeek(out var top) ? top.Name : null;
+    public string? RedoName => _redo.TryPeek(out var top) ? top.Name : null;
+
+    public void Undo()
+    {
+        if (_undo.TryPop(out var step))
+        {
+            _redo.Push((step.Name, ToJson()));
+            Restore(step.Json);
+            Changed?.Invoke();
+        }
+    }
+
+    public void Redo()
+    {
+        if (_redo.TryPop(out var step))
+        {
+            _undo.Push((step.Name, ToJson()));
+            Restore(step.Json);
+            Changed?.Invoke();
+        }
+    }
+
+    private void Restore(string json)
+    {
+        var restored = FromJson(json);
+        Parameters = restored.Parameters;
+        Root = restored.Root;
+        _extraSections = restored._extraSections;
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    public string ToJson()
+    {
+        var options = DocumentJson.Options;
+        var root = new JsonObject
+        {
+            ["format"] = "cheesecad",
+            ["version"] = FormatVersion,
+            ["parameters"] = JsonSerializer.SerializeToNode(Parameters, options),
+            ["design"] = new JsonObject { ["root"] = JsonSerializer.SerializeToNode(Root, options) },
+        };
+        foreach (var (name, node) in _extraSections)
+        {
+            root[name] = node?.DeepClone();
+        }
+        return root.ToJsonString(options);
+    }
+
+    public static Document FromJson(string json)
+    {
+        var options = DocumentJson.Options;
+        var root = JsonNode.Parse(json)?.AsObject() ?? throw new FormatException("Document is empty.");
+        if ((string?)root["format"] != "cheesecad")
+        {
+            throw new FormatException("Not a CheeseCAD document.");
+        }
+        var version = (int?)root["version"] ?? 0;
+        if (version > FormatVersion)
+        {
+            throw new FormatException($"Document format {version} is newer than this CheeseCAD supports ({FormatVersion}).");
+        }
+
+        var document = new Document
+        {
+            Parameters = root["parameters"]?.Deserialize<List<Parameter>>(options) ?? [],
+            Root = root["design"]?["root"]?.Deserialize<Component>(options) ?? new Component(),
+        };
+        foreach (var (name, node) in root)
+        {
+            if (name is not ("format" or "version" or "parameters" or "design"))
+            {
+                document._extraSections[name] = node?.DeepClone();
+            }
+        }
+        // Repair id counters of documents written by hand.
+        var maxId = document.Root.Features.Select(f => int.TryParse(f.Id.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        document.Root.NextFeatureNumber = Math.Max(document.Root.NextFeatureNumber, maxId + 1);
+        return document;
+    }
+
+    /// <summary>Saves as a <c>.cheese</c> archive, or as plain JSON if the path ends in <c>.json</c>.</summary>
+    public void Save(string path)
+    {
+        var json = ToJson();
+        var temp = path + ".tmp";
+        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            File.WriteAllText(temp, json);
+        }
+        else
+        {
+            using var stream = File.Create(temp);
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+            using var writer = new StreamWriter(zip.CreateEntry("document.json", CompressionLevel.Optimal).Open());
+            writer.Write(json);
+        }
+        File.Move(temp, path, overwrite: true);
+    }
+
+    public static Document Load(string path)
+    {
+        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return FromJson(File.ReadAllText(path));
+        }
+        using var zip = ZipFile.OpenRead(path);
+        var entry = zip.GetEntry("document.json") ?? throw new FormatException($"{path} has no document.json.");
+        using var reader = new StreamReader(entry.Open());
+        return FromJson(reader.ReadToEnd());
+    }
+}

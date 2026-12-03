@@ -1,0 +1,55 @@
+using System.Text.Json.Serialization;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Regeneration;
+
+namespace CheeseCAD.Model;
+
+/// <summary>
+/// One step of a component's timeline. Features are plain data (serialized to the
+/// document) plus <see cref="Execute"/>, which turns the model state before the
+/// feature into the state after it. New feature types register with
+/// <see cref="FeatureRegistry"/>.
+/// </summary>
+public abstract class Feature
+{
+    /// <summary>Stable id within the component, e.g. <c>f4</c>. Assigned when added.</summary>
+    public string Id { get; set; } = "";
+
+    /// <summary>Display name shown in the timeline, e.g. "Extrude1".</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Suppressed features are skipped during regeneration.</summary>
+    public bool Suppressed { get; set; }
+
+    /// <summary>Human-readable type, e.g. "Extrude".</summary>
+    [JsonIgnore]
+    public abstract string DisplayType { get; }
+
+    public abstract ModelState Execute(FeatureContext context, ModelState state);
+}
+
+/// <summary>What a feature gets while executing.</summary>
+public sealed class FeatureContext(string featureId, ParameterValues parameters)
+{
+    public string FeatureId { get; } = featureId;
+    public ParameterValues Parameters { get; } = parameters;
+
+    public double Length(Expr e) => Evaluate(e, ValueKind.Length);
+    public double Angle(Expr e) => Evaluate(e, ValueKind.Angle);
+    public double Scalar(Expr e) => Evaluate(e, ValueKind.Scalar);
+
+    private double Evaluate(Expr e, ValueKind kind)
+    {
+        try
+        {
+            return Parameters.Evaluate(e, kind);
+        }
+        catch (ExpressionException ex)
+        {
+            throw new ModelException($"'{e.Text}': {ex.Message}");
+        }
+    }
+
+    /// <summary>A name for faces this feature creates, e.g. <c>f4/end</c>.</summary>
+    public string FaceName(string role) => $"{FeatureId}/{role}";
+}

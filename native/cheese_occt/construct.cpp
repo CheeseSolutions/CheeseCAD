@@ -12,6 +12,7 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <ElSLib.hxx>
@@ -226,6 +227,17 @@ int32_t cc_planar_regions(const cc_shape* const* edges, int32_t count, const dou
             }
         }
         *out = list.release();
+        return CC_OK;
+    });
+}
+
+int32_t cc_face_contains(const cc_shape* face, const double* p, int32_t* inside)
+{
+    CC_REQUIRE(face && p && inside);
+    CC_REQUIRE(face->shape.ShapeType() == TopAbs_FACE);
+    return guarded([&]() -> int32_t {
+        BRepClass_FaceClassifier classifier(TopoDS::Face(face->shape), point(p), 1e-7);
+        *inside = classifier.State() == TopAbs_IN ? 1 : 0;
         return CC_OK;
     });
 }

@@ -113,6 +113,9 @@ internal static partial class OcctNative
     [LibraryImport(Library, EntryPoint = "cc_planar_regions")]
     public static unsafe partial int PlanarRegions(IntPtr* edges, int count, double* plane, out ListHandle regions);
 
+    [LibraryImport(Library, EntryPoint = "cc_face_contains")]
+    public static unsafe partial int FaceContains(ShapeHandle face, double* point, out int inside);
+
     [LibraryImport(Library, EntryPoint = "cc_fuse_faces")]
     public static unsafe partial int FuseFaces(IntPtr* faces, int count, out ShapeHandle result);
 
