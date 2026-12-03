@@ -249,6 +249,8 @@ public sealed class MainWindow : Window
             Header = "S_ketch",
             Items =
             {
+                Item("_Create sketch…", CreateSketch, "S", () => _panelTool is null && _session.Result is not null),
+                new Separator(),
                 Item("New sketch on _XY", () => NewSketch(PlaneRef.XY), null, () => _session.LastError is null),
                 Item("New sketch on X_Z", () => NewSketch(PlaneRef.XZ), null, () => _session.LastError is null),
                 Item("New sketch on _YZ", () => NewSketch(PlaneRef.YZ), null, () => _session.LastError is null),
@@ -324,29 +326,9 @@ public sealed class MainWindow : Window
             },
         };
 
-        // Sketch: on the selected planar face, or pick an origin plane from the menu.
-        var sketchMenu = new MenuFlyout
-        {
-            Items =
-            {
-                new MenuItem { Header = "On XY plane (top)", Command = Command("New sketch on XY") },
-                new MenuItem { Header = "On XZ plane (front)", Command = Command("New sketch on XZ") },
-                new MenuItem { Header = "On YZ plane (right)", Command = Command("New sketch on YZ") },
-                new MenuItem { Header = "On the selected face", Command = Command("New sketch on selected face") },
-            },
-        };
-        var sketch = Ribbon.Big("sketch", "Sketch", "Create a sketch: on the selected planar face, or choose a plane");
-        sketch.Click += (_, _) =>
-        {
-            if (SelectedPlanarFace() is not null)
-            {
-                NewSketchOnFace();
-            }
-            else
-            {
-                sketchMenu.ShowAt(sketch);
-            }
-        };
+        // Sketch: on the selected planar face, else click a plane or face.
+        var sketch = Ribbon.Big("sketch", "Sketch", Tip("Create sketch", "Create a sketch: click a plane at the origin or a planar face (or select a face first)"),
+            Command("Create sketch"));
         var patternMenu = new MenuFlyout
         {
             Items =
@@ -356,6 +338,12 @@ public sealed class MainWindow : Window
             },
         };
         var pattern = Ribbon.Big("circular", "Pattern", "Linear or circular pattern of bodies", menu: patternMenu);
+        if (Command("Linear pattern") is RelayCommand linear)
+        {
+            // A menu button has no command of its own: follow the pattern commands' availability.
+            linear.CanExecuteChanged += (_, _) => pattern.IsEnabled = linear.CanExecute(null);
+            pattern.IsEnabled = linear.CanExecute(null);
+        }
 
         var solid = new StackPanel
         {
@@ -831,6 +819,10 @@ public sealed class MainWindow : Window
             {
                 OpenMeasure();
             }
+            else if (tool == "sketch")
+            {
+                CreateSketch();
+            }
             else if (tool == "export")
             {
                 _ = ExportDialog();
@@ -1003,6 +995,22 @@ public sealed class MainWindow : Window
             }
         }
         return null;
+    }
+
+    /// <summary>Sketch: on the selected planar face, else let the user click a plane or face.</summary>
+    private void CreateSketch()
+    {
+        if (_panelTool is not null || _session.Result is null)
+        {
+            return;
+        }
+        if (SelectedPlanarFace() is { } face)
+        {
+            NewSketch(face);
+            return;
+        }
+        ExitSketch();
+        OpenTool(new PlanePickTool(_session, _viewport, "Create sketch", NewSketch, CloseTool));
     }
 
     private void NewSketchOnFace()
@@ -1287,12 +1295,9 @@ public sealed class MainWindow : Window
                     };
                 break;
             case "hole":
-                if (DefaultSketch(preferredSketch, (s, _) => s.Entities.OfType<SketchPoint>().Any()) is not { } pointSketch)
-                {
-                    ShowMessage("Holes go at sketch points: sketch on a face, add points, finish the sketch, then Hole.");
-                    return;
-                }
-                feature = new HoleFeature { SketchId = pointSketch.Id };
+                // Points of a sketch made for holes, else click faces to place them.
+                var pointSketch = DefaultSketch(preferredSketch, (s, _) => s.Entities.OfType<SketchPoint>().Any() && !s.Entities.Any(e => e is not SketchPoint && !e.Construction));
+                feature = new HoleFeature { SketchId = pointSketch?.Id ?? "" };
                 HolePresets.Apply((HoleFeature)feature, HolePresets.All.Single(p => p.Name == "M3 clearance"));
                 break;
             case "fillet":

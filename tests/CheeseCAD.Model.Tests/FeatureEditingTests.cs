@@ -51,6 +51,17 @@ public sealed class FeatureEditingTests
     }
 
     [Fact]
+    public void Hole_without_a_position_asks_for_a_click()
+    {
+        var (doc, _) = BoxWithPoints();
+        doc.Root.Add(new HoleFeature { SketchId = "" });
+
+        var result = doc.Regenerate();
+
+        Assert.StartsWith("No position yet", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
     public void Counterbored_blind_holes()
     {
         var (doc, points) = BoxWithPoints();

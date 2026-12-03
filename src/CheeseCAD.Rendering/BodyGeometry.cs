@@ -95,6 +95,71 @@ public sealed class BodyGeometry
     }
 
     /// <summary>
+    /// A flat rectangle (one face, visible from both sides, outlined by one edge):
+    /// corner <paramref name="origin"/>, sides <paramref name="u"/> and <paramref name="v"/>.
+    /// Used for pickable helpers such as the origin planes.
+    /// </summary>
+    public static BodyGeometry Quad(Vector3 origin, Vector3 u, Vector3 v)
+    {
+        var corners = new[] { origin, origin + u, origin + u + v, origin + v };
+        var n = Vector3.Normalize(Vector3.Cross(u, v));
+        var positions = new List<float>();
+        var normals = new List<float>();
+        foreach (var (normal, order) in new[] { (n, new[] { 0, 1, 2, 3 }), (-n, new[] { 0, 3, 2, 1 }) })
+        {
+            foreach (var i in order)
+            {
+                positions.AddRange([corners[i].X, corners[i].Y, corners[i].Z]);
+                normals.AddRange([normal.X, normal.Y, normal.Z]);
+            }
+        }
+        var segments = new List<float>();
+        for (var i = 0; i < 4; i++)
+        {
+            var (a, b) = (corners[i], corners[(i + 1) % 4]);
+            segments.AddRange([a.X, a.Y, a.Z, b.X, b.Y, b.Z]);
+        }
+        return new BodyGeometry
+        {
+            Positions = [.. positions],
+            Normals = [.. normals],
+            VertexFaces = new uint[8],
+            Indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+            FaceRanges = [(0, 12)],
+            Segments = [.. segments],
+            SegmentEdges = [0, 0, 0, 0],
+            EdgeRanges = [(0, 4)],
+            Vertices = [],
+            SilhouetteCandidates = [],
+            Bounds = BoundsOf(corners),
+        };
+    }
+
+    /// <summary>A single straight edge from <paramref name="a"/> to <paramref name="b"/> (e.g. an origin axis), pickable as edge 0.</summary>
+    public static BodyGeometry Line(Vector3 a, Vector3 b) => new()
+    {
+        Positions = [],
+        Normals = [],
+        VertexFaces = [],
+        Indices = [],
+        FaceRanges = [],
+        Segments = [a.X, a.Y, a.Z, b.X, b.Y, b.Z],
+        SegmentEdges = [0],
+        EdgeRanges = [(0, 1)],
+        Vertices = [],
+        SilhouetteCandidates = [],
+        Bounds = BoundsOf([a, b]),
+    };
+
+    private static Box3 BoundsOf(IEnumerable<Vector3> points)
+    {
+        var list = points.ToList();
+        return new Box3(
+            new Vec3(list.Min(p => p.X), list.Min(p => p.Y), list.Min(p => p.Z)),
+            new Vec3(list.Max(p => p.X), list.Max(p => p.Y), list.Max(p => p.Z)));
+    }
+
+    /// <summary>
     /// Interior mesh edges whose two triangles aren't coplanar. A candidate is on the
     /// silhouette when the camera sees one of its triangles from the front and the
     /// other from the back.

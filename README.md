@@ -78,8 +78,9 @@ Viewport:
 
 Settings ▸ Mouse switches to Fusion 360's buttons (middle drag pans, Shift + middle orbits).
 
-Sketching: **Sketch ▸ New sketch on XY/XZ/YZ** or **on selected face**, or
-double-click a sketch in the browser or timeline to edit it.
+Sketching: **Sketch** (S) shows the origin planes at the origin; click one of
+them or a planar face of the model (or select a face first, then Sketch).
+Double-click a sketch in the browser or timeline to edit it.
 
 | Action | Mouse / key |
 |---|---|
@@ -118,8 +119,12 @@ plane**. Each opens a dialog that previews live:
 | Preselect | select edges, faces or bodies first, then start Fillet, Chamfer, Shell, Pattern… |
 
 While a field picks, the timeline rolls back to just before the feature, so you
-pick the feature's input. Holes go at the points of a sketch (sketch on the
-face, place points, finish, then Hole) and offer printing presets: M2–M6
+pick the feature's input. Plane and axis fields (offset plane, mirror,
+revolve, pattern) show the origin planes or axes, construction planes and
+sketch lines to click, besides faces and edges of the model. Holes: click a
+planar face where each hole goes (click a spot again to remove it); the spots
+become a sketch you can edit later to dimension them, or use the points of an
+existing sketch. Holes offer printing presets: M2–M6
 clearance, socket head counterbores, countersinks, heat-set inserts.
 
 Timeline: double-click a feature to edit it (sketches open the sketcher), drag

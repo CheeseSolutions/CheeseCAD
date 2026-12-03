@@ -47,6 +47,10 @@ public sealed class HoleFeature : Feature
 
     public override ModelState Execute(FeatureContext context, ModelState state)
     {
+        if (SketchId.Length == 0)
+        {
+            throw new ModelException("No position yet: click a planar face to place a hole.");
+        }
         if (!state.Sketches.TryGetValue(SketchId, out var sketch))
         {
             throw new ModelException($"Sketch '{SketchId}' doesn't exist at this point of the timeline.");

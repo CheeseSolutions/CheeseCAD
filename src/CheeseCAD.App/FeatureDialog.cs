@@ -98,7 +98,10 @@ public sealed class FeatureDialog : IPanelTool
     private readonly string _snapshot;
     private readonly bool _wasDirty;
     private readonly bool _isNew;
-    private readonly int? _baseMarker;
+    private int? _baseMarker;
+    private List<Gizmo> _gizmos = [];
+    private int _gizmoStart;
+    private SketchFeature? _holeSketch;
     private readonly Action _closed;
     private readonly StackPanel _rows = new() { Spacing = 4 };
     private readonly TextBlock _error = new() { Foreground = Ui.ErrorBrush, TextWrapping = TextWrapping.Wrap, FontSize = 12, IsVisible = false };
@@ -126,6 +129,11 @@ public sealed class FeatureDialog : IPanelTool
         public Action? Clear { get; init; }
         public Func<IEnumerable<PickId>> Selected { get; init; } = () => [];
         public bool Regions { get; init; }
+        /// <summary>Clickable planes/axes shown while this selector picks.</summary>
+        public Func<List<Gizmo>>? Gizmos { get; init; }
+        public Action<Gizmo>? GizmoPicked { get; init; }
+        /// <summary>A new feature starts with this selector picking.</summary>
+        public bool StartActive { get; init; }
         public Button Button { get; set; } = null!;
     }
 
@@ -214,7 +222,9 @@ public sealed class FeatureDialog : IPanelTool
         };
 
         // New features that need a selection start picking it.
-        if (isNew && (_selectors.FirstOrDefault(s => s.Regions) ?? _selectors.FirstOrDefault(s => s.Toggle is not null && s.Describe().StartsWith("Select", StringComparison.Ordinal))) is { } empty)
+        if (isNew && (_selectors.FirstOrDefault(s => s.Regions)
+                      ?? _selectors.FirstOrDefault(s => s.Toggle is not null && s.Describe().StartsWith("Select", StringComparison.Ordinal))
+                      ?? _selectors.FirstOrDefault(s => s.StartActive)) is { } empty)
         {
             Activate(empty);
         }
@@ -313,7 +323,8 @@ public sealed class FeatureDialog : IPanelTool
 
     private void Activate(Selector? selector)
     {
-        var ghostChanged = (_active?.Regions ?? false) != (selector?.Regions ?? false);
+        static bool Extras(Selector? s) => s is not null && (s.Regions || s.Gizmos is not null);
+        var ghostChanged = Extras(_active) || Extras(selector);
         _active = selector;
         foreach (var s in _selectors)
         {
@@ -342,7 +353,11 @@ public sealed class FeatureDialog : IPanelTool
             ? "Drag the arrows or type values. Enter = OK, Esc = Cancel."
             : _active.Regions
                 ? "Click profiles to add or remove them (the result shows see-through). Esc ends picking."
-                : $"Click to add or remove {_active.Label.ToLowerInvariant()}. Esc ends picking.";
+                : _active.Gizmos is not null
+                    ? $"Click {(_active.Label == "Plane" ? "a plane or a planar face" : "an axis, a sketch line or a straight edge")}. Esc ends picking."
+                    : _active.Label == "Position"
+                        ? "Click a planar face to put a hole there (click a hole's spot again to remove it). Esc ends picking; edit the new sketch to dimension the positions."
+                        : $"Click to add or remove {_active.Label.ToLowerInvariant()}. Esc ends picking.";
         if (_active is null)
         {
             _viewport.HoverAt(null);
@@ -362,7 +377,7 @@ public sealed class FeatureDialog : IPanelTool
         _error.Text = _lastError ?? "";
         // While picking the feature isn't built; its last error may already be stale.
         _error.IsVisible = _lastError is not null && !Picking;
-        _error.Foreground = _lastError?.StartsWith("No profile picked", StringComparison.Ordinal) == true ? Ui.HeaderBrush
+        _error.Foreground = _lastError?.StartsWith("No p", StringComparison.Ordinal) == true ? Ui.HeaderBrush
             : _session.Result?.Features.FirstOrDefault(f => f.FeatureId == _feature.Id)?.State == FeatureState.Warning
                 ? Ui.WarningBrush : Ui.ErrorBrush;
         _editor?.ShowResult(_error.IsVisible ? _lastError : null);
@@ -796,6 +811,44 @@ public sealed class FeatureDialog : IPanelTool
     {
         _regions.Clear();
         _extra = [];
+        _gizmos = [];
+        AddRegions();
+        if (_active?.Gizmos is { } gizmos)
+        {
+            _gizmoStart = _session.Bodies.Count + _extra.Count;
+            _gizmos = gizmos();
+            _extra.AddRange(_gizmos.Select(g => g.Body));
+        }
+        // Hole spots placed by clicking, shown as small crosses while the hole itself is rolled back.
+        if (_feature is HoleFeature { SketchId.Length: > 0 } hole && _active?.Label == "Position" && State is { } st
+            && st.Sketches.TryGetValue(hole.SketchId, out var points))
+        {
+            var r = (float)Math.Max(1.5, Values is var v ? SafeLength(v, hole.Diameter) / 2 : 1.5);
+            foreach (var point in points.Curves.Values.OfType<PointCurve>())
+            {
+                var c = points.Plane.ToWorld(point.Position) + points.Plane.Normal * 0.05;
+                var (x, y) = (points.Plane.XDirection * r, points.Plane.YDirection * r);
+                System.Numerics.Vector3 N(Vec3 q) => new((float)q.X, (float)q.Y, (float)q.Z);
+                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - x), N(c + x)), new System.Numerics.Vector3(1f, 0.75f, 0.25f), Pickable: false));
+                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - y), N(c + y)), new System.Numerics.Vector3(1f, 0.75f, 0.25f), Pickable: false));
+            }
+        }
+    }
+
+    private static double SafeLength(ParameterValues values, Expr expr)
+    {
+        try
+        {
+            return values.Evaluate(expr, ValueKind.Length);
+        }
+        catch (ExpressionException)
+        {
+            return 3;
+        }
+    }
+
+    private void AddRegions()
+    {
         if (_active is not { Regions: true } || State is not { } state)
         {
             return;
@@ -956,6 +1009,15 @@ public sealed class FeatureDialog : IPanelTool
         {
             if (_closedAlready || _active != selector || pick is not { } p)
             {
+                return;
+            }
+            if (p.Body >= _gizmoStart && p.Body < _gizmoStart + _gizmos.Count && _gizmos.Count > 0)
+            {
+                if (selector.GizmoPicked is { } picked)
+                {
+                    picked(_gizmos[p.Body - _gizmoStart]);
+                    Changed();
+                }
                 return;
             }
             var message = toggle(p, position);
@@ -1150,32 +1212,18 @@ public sealed class FeatureDialog : IPanelTool
 
     // ---------------------------------------------------------------- per-feature fields
 
-    private static readonly (string, PlaneRef)[] OriginPlanes = [("XY plane", PlaneRef.XY), ("XZ plane", PlaneRef.XZ), ("YZ plane", PlaneRef.YZ)];
-    private static readonly (string, AxisRef)[] OriginAxes = [("X axis", AxisRef.X), ("Y axis", AxisRef.Y), ("Z axis", AxisRef.Z)];
-
-    private IReadOnlyList<(string, PlaneRef)> PlaneChoices() =>
-    [
-        .. OriginPlanes,
-        .. _session.Document.Root.Features.Take(Math.Max(Index, 0)).OfType<OffsetPlaneFeature>()
-            .Select(f => (f.Name, (PlaneRef)new ConstructionPlaneRef(f.Id))),
-    ];
-
-    private IReadOnlyList<(string, AxisRef)> AxisChoices(string? sketchId)
+    private Selector PlanePicker(Func<PlaneRef> get, Action<PlaneRef> set, bool startActive = false) => new()
     {
-        var choices = OriginAxes.ToList();
-        if (sketchId is not null && _session.Document.Root.Find(sketchId) is SketchFeature sketch)
+        Label = "Plane",
+        StartActive = startActive,
+        Describe = () => Gizmos.Describe(get(), _session.Document),
+        Gizmos = () => Gizmos.Planes(_session.Document, State, Math.Max(Index, 0)),
+        GizmoPicked = g =>
         {
-            choices.AddRange(sketch.Entities.OfType<SketchLine>()
-                .OrderByDescending(l => l.Construction)
-                .Select(l => ($"{sketch.Name} line {l.Id}{(l.Construction ? " (construction)" : "")}", (AxisRef)new SketchLineAxis(sketch.Id, l.Id))));
-        }
-        return choices;
-    }
-
-    private Selector PlanePicker(Func<PlaneRef> get, Action<PlaneRef> set) => new()
-    {
-        Label = "Plane face",
-        Describe = () => get() is FacePlane ? "Picked face" : "Pick a planar face",
+            set(g.Plane!);
+            Activate(null);
+        },
+        Selected = () => _gizmos.FindIndex(g => g.Plane == get()) is >= 0 and var i ? [new PickId(PickKind.Face, _gizmoStart + i, 0)] : [],
         Toggle = (pick, _) =>
         {
             if (State is not { } state || BodyAt(pick) is not { } body || pick.Kind != PickKind.Face)
@@ -1196,15 +1244,22 @@ public sealed class FeatureDialog : IPanelTool
         },
     };
 
-    private Selector AxisPicker(Func<AxisRef> get, Action<AxisRef> set) => new()
+    private Selector AxisPicker(string label, Func<AxisRef> get, Action<AxisRef> set, Func<IEnumerable<string>> sketches) => new()
     {
-        Label = "Axis edge",
-        Describe = () => get() is EdgeAxis ? "Picked edge" : "Pick a straight edge",
+        Label = label,
+        Describe = () => Gizmos.Describe(get(), _session.Document),
+        Gizmos = () => Gizmos.Axes(_session.Document, State, sketches()),
+        GizmoPicked = g =>
+        {
+            set(g.Axis!);
+            Activate(null);
+        },
+        Selected = () => _gizmos.FindIndex(g => g.Axis == get()) is >= 0 and var i ? [new PickId(PickKind.Edge, _gizmoStart + i, 0)] : [],
         Toggle = (pick, _) =>
         {
             if (State is not { } state || BodyAt(pick) is not { } body || pick.Kind != PickKind.Edge)
             {
-                return null;
+                return pick.Kind == PickKind.Face ? "Click an axis, a sketch line or a straight edge." : null;
             }
             if (body.Edges[pick.Index].Type != CurveType.Line)
             {
@@ -1219,6 +1274,141 @@ public sealed class FeatureDialog : IPanelTool
             return null;
         },
     };
+
+    /// <summary>Sketches whose lines can serve as axes: the given one plus those no feature uses yet.</summary>
+    private IEnumerable<string> AxisSketches(string? own)
+    {
+        var used = UsedSketches(_session.Document, _feature.Id);
+        var ids = _session.Document.Root.Features.Take(Math.Max(Index, 0)).OfType<SketchFeature>().Where(s => !used.Contains(s.Id)).Select(s => s.Id);
+        return own is { Length: > 0 } ? ids.Prepend(own) : ids;
+    }
+
+    /// <summary>Hole positions: clicking a planar face puts a point there (in a sketch on that face made for this hole).</summary>
+    private Selector HolePositions(HoleFeature hole) => new()
+    {
+        Label = "Position",
+        StartActive = true,
+        Describe = () =>
+        {
+            if (hole.SketchId.Length == 0 || State?.Sketches.GetValueOrDefault(hole.SketchId) is not { } sketch)
+            {
+                return hole.SketchId.Length == 0 ? "Select a face (click to place holes)" : _session.FeatureName(hole.SketchId);
+            }
+            var count = sketch.Curves.Values.Count(c => c is PointCurve);
+            return $"{_session.FeatureName(hole.SketchId)}: {count} point{(count == 1 ? "" : "s")}";
+        },
+        Toggle = (pick, at) =>
+        {
+            if (State is not { } state || BodyAt(pick) is not { } body || pick.Kind != PickKind.Face)
+            {
+                return "Click a planar face.";
+            }
+            if (body.Faces[pick.Index].Type != SurfaceType.Plane)
+            {
+                return "Holes go on planar faces.";
+            }
+            if (PickQueries.Face(state, body.Id, pick.Index) is not { } face)
+            {
+                return "That face can't be referenced reliably.";
+            }
+            var facePlane = new FacePlane(face);
+            var plane = facePlane.Resolve(state);
+            var (origin, direction) = _viewport.RayAt(at);
+            var (o, d) = (new Vec3(origin.X, origin.Y, origin.Z), new Vec3(direction.X, direction.Y, direction.Z));
+            var denominator = Vec3.Dot(d, plane.Normal);
+            if (Math.Abs(denominator) < 1e-9)
+            {
+                return null;
+            }
+            var local = plane.ToLocal(o + d * (Vec3.Dot(plane.Origin - o, plane.Normal) / denominator));
+            var root = _session.Document.Root;
+            // Points go into this hole's own sketch (made here, or an existing points-only sketch on the same face).
+            var own = _holeSketch is { } made && root.Find(made.Id) == made ? made
+                : root.Find(hole.SketchId) is SketchFeature { Entities: var es } current && es.All(e => e is SketchPoint) ? current : null;
+            if (own is { } existing && SameFace(existing.Plane, facePlane, state))
+            {
+                // Clicking an existing spot removes it.
+                var near = existing.Entities.OfType<SketchPoint>().FirstOrDefault(e =>
+                    state.Sketches.TryGetValue(existing.Id, out var built) && built.Curves.GetValueOrDefault(e.Id) is PointCurve pc
+                    && _viewport.ToScreen(N(plane.ToWorld(pc.Position))) is { } screen && Math.Abs(screen.X - at.X) + Math.Abs(screen.Y - at.Y) < 10);
+                if (near is not null)
+                {
+                    existing.Entities.Remove(near);
+                    hole.Points.Clear();
+                    if (existing.Entities.Count == 0 && existing == _holeSketch)
+                    {
+                        RemoveFeature(existing);
+                        _holeSketch = null;
+                        hole.SketchId = "";
+                    }
+                    return null;
+                }
+                existing.Entities.Add(new SketchPoint { Id = existing.NewEntityId(), Position = (Math.Round(local.X, 3), Math.Round(local.Y, 3)) });
+                hole.Points.Clear();
+                return null;
+            }
+            // A new face: a fresh sketch for this hole, just before it in the timeline.
+            if (_holeSketch is { } old && root.Find(old.Id) == old)
+            {
+                RemoveFeature(old);
+            }
+            var sketchFeature = new SketchFeature { Plane = facePlane };
+            sketchFeature.Entities.Add(new SketchPoint { Id = sketchFeature.NewEntityId(), Position = (Math.Round(local.X, 3), Math.Round(local.Y, 3)) });
+            var holeIndex = Index;
+            root.Add(sketchFeature);
+            if (root.Features.IndexOf(sketchFeature) != holeIndex)
+            {
+                root.Features.Remove(sketchFeature);
+                root.Features.Insert(holeIndex, sketchFeature);
+            }
+            if (_baseMarker is { } bm && bm > holeIndex)
+            {
+                _baseMarker = bm + 1;
+            }
+            _holeSketch = sketchFeature;
+            hole.SketchId = sketchFeature.Id;
+            hole.Points.Clear();
+            return null;
+        },
+    };
+
+    /// <summary>Whether two plane references name the same face (their queries may be spelled differently).</summary>
+    private static bool SameFace(PlaneRef a, PlaneRef b, ModelState state)
+    {
+        if (a == b)
+        {
+            return true;
+        }
+        if (a is not FacePlane fa || b is not FacePlane fb)
+        {
+            return false;
+        }
+        try
+        {
+            return fa.Face.Resolve(state).ToList() is [var x] && fb.Face.Resolve(state).ToList() is [var y] && x.Body.Id == y.Body.Id && x.Index == y.Index;
+        }
+        catch (ModelException)
+        {
+            return false;
+        }
+    }
+
+    private static System.Numerics.Vector3 N(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+    private void RemoveFeature(Feature feature)
+    {
+        var root = _session.Document.Root;
+        var index = root.Features.IndexOf(feature);
+        root.Features.RemoveAt(index);
+        if (root.Marker is { } m && m > index)
+        {
+            root.Marker = m - 1;
+        }
+        if (_baseMarker is { } bm && bm > index)
+        {
+            _baseMarker = bm - 1;
+        }
+    }
 
     private IReadOnlyList<(string, string)> SketchChoices(Func<SketchFeature, bool> filter) =>
     [
@@ -1243,8 +1433,7 @@ public sealed class FeatureDialog : IPanelTool
                 break;
             case RevolveFeature f:
                 SelectorRow(ProfileSelector(() => f.Profile, p => f.Profile = p));
-                ChoiceRow("Axis", () => AxisChoices(f.Profile.SketchId), () => f.Axis, v => f.Axis = v);
-                SelectorRow(AxisPicker(() => f.Axis, v => f.Axis = v));
+                SelectorRow(AxisPicker("Axis", () => f.Axis, v => f.Axis = v, () => AxisSketches(f.Profile.SketchId)));
                 EnumRow("Operation", () => f.Operation, v => f.Operation = v, options: SolidOperations);
                 ExprRow("Angle", () => f.Angle, v => f.Angle = v);
                 BoolRow("Symmetric", () => f.Symmetric, v => f.Symmetric = v);
@@ -1283,12 +1472,12 @@ public sealed class FeatureDialog : IPanelTool
                 BoolRow("Keep tools", () => f.KeepTools, v => f.KeepTools = v);
                 break;
             case OffsetPlaneFeature f:
-                ChoiceRow("Base", PlaneChoices, () => f.Base, v => f.Base = v);
-                SelectorRow(PlanePicker(() => f.Base, v => f.Base = v));
+                SelectorRow(PlanePicker(() => f.Base, v => f.Base = v, startActive: true));
                 ExprRow("Offset", () => f.Offset, v => f.Offset = v);
                 break;
             case HoleFeature f:
-                ChoiceRow("Sketch", () => SketchChoices(s => s.Entities.OfType<SketchPoint>().Any()), () => f.SketchId, v =>
+                SelectorRow(HolePositions(f));
+                ChoiceRow("Or points of", () => SketchChoices(s => s.Entities.OfType<SketchPoint>().Any()), () => f.SketchId, v =>
                 {
                     f.SketchId = v;
                     f.Points.Clear();
@@ -1322,8 +1511,8 @@ public sealed class FeatureDialog : IPanelTool
             case PatternFeature f:
                 SelectorRow(BodySelector("Bodies", f.Bodies));
                 EnumRow("Type", () => f.Kind, v => f.Kind = v);
-                ChoiceRow(f.Kind == PatternKind.Linear ? "Direction" : "Axis", () => AxisChoices(null), () => f.Axis, v => f.Axis = v);
-                SelectorRow(AxisPicker(() => f.Axis, v => f.Axis = v));
+                SelectorRow(AxisPicker("Direction", () => f.Axis, v => f.Axis = v, () => AxisSketches(null)), () => f.Kind == PatternKind.Linear);
+                SelectorRow(AxisPicker("Axis", () => f.Axis, v => f.Axis = v, () => AxisSketches(null)), () => f.Kind == PatternKind.Circular);
                 ExprRow("Count", () => f.Count, v => f.Count = v);
                 ExprRow("Spacing", () => f.Spacing, v => f.Spacing = v, () => f.Kind == PatternKind.Linear);
                 ExprRow("Angle", () => f.Angle, v => f.Angle = v, () => f.Kind == PatternKind.Circular);
@@ -1345,7 +1534,6 @@ public sealed class FeatureDialog : IPanelTool
                 break;
             case MirrorFeature f:
                 SelectorRow(BodySelector("Bodies", f.Bodies));
-                ChoiceRow("Plane", PlaneChoices, () => f.Plane, v => f.Plane = v);
                 SelectorRow(PlanePicker(() => f.Plane, v => f.Plane = v));
                 BoolRow("Join", () => f.Join, v => f.Join = v);
                 break;
