@@ -34,6 +34,9 @@ public interface IPanelTool : IViewportTool
     /// <summary>Draw the model's bodies see-through and unclickable (e.g. so sketch profiles under a preview can be picked).</summary>
     bool GhostBodies => false;
 
+    /// <summary>See-through bodies can still be clicked (e.g. edges of the input under a fillet preview).</summary>
+    bool GhostPickable => false;
+
     /// <summary>Closes without keeping changes.</summary>
     void Cancel();
 }
@@ -236,11 +239,82 @@ public sealed class FeatureDialog : IPanelTool
     }
 
     public Control Panel { get; }
-    public IReadOnlyList<SceneBody> ExtraBodies => _extra;
+    public IReadOnlyList<SceneBody> ExtraBodies => _resultBodies.Count == 0 ? _extra : [.. _extra, .. _resultBodies];
     public IReadOnlyCollection<PickId> Highlighted => _highlighted;
 
     /// <summary>While picking profiles the feature stays built, drawn see-through over its profiles.</summary>
-    public bool GhostBodies => _active is { Regions: true };
+    public bool GhostBodies => _active is { Regions: true } || _resultBodies.Count > 0;
+
+    public bool GhostPickable => _active is not { Regions: true };
+
+    /// <summary>Redraws the scene without a rebuild (set by the window).</summary>
+    public Action? SceneChanged { get; set; }
+
+    // While picking, the model is rolled back to the feature's input (drawn see-through and
+    // clickable); the result with the feature is built on the side and drawn solid under it.
+    private readonly Regenerator _resultRegenerator = new();
+    private List<SceneBody> _resultBodies = [];
+    private Func<RegenResult>? _pendingResult;
+    private bool _resultRunning;
+
+    private void UpdateResultPreview()
+    {
+        if (!Picking || _active is null or { Regions: true } || _baseMarker is { } m && m <= Index)
+        {
+            _pendingResult = null;
+            if (_resultBodies.Count > 0)
+            {
+                _resultBodies = [];
+                SceneChanged?.Invoke();
+            }
+            return;
+        }
+        var document = _session.Document;
+        var options = Model.Serialization.DocumentJson.Options;
+        var root = System.Text.Json.JsonSerializer.Deserialize<Component>(System.Text.Json.JsonSerializer.SerializeToNode(document.Root, options), options) ?? new Component();
+        root.Marker = _baseMarker;
+        var parameters = document.EvaluateParameters();
+        var attachments = document.Attachments;
+        _pendingResult = () => _resultRegenerator.Run(root, parameters, root.ActiveCount, attachments);
+        if (!_resultRunning)
+        {
+            RunResultPreview();
+        }
+    }
+
+    private void RunResultPreview()
+    {
+        if (_pendingResult is not { } run)
+        {
+            _resultRunning = false;
+            return;
+        }
+        _pendingResult = null;
+        _resultRunning = true;
+        Task.Run(() =>
+        {
+            try
+            {
+                var result = run();
+                // Only worth showing when the feature built; otherwise the input is all there is.
+                return result.Features.Any(f => f.FeatureId == _feature.Id && f.State is FeatureState.Ok or FeatureState.Warning)
+                    ? result.State.Bodies.Select(b => DesignSession.GeometryFor(b.Shape)).ToList()
+                    : [];
+            }
+            catch (Exception e) when (e is ModelException or KernelException)
+            {
+                return [];
+            }
+        }).ContinueWith(task => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closedAlready && Picking && _active is not null and not { Regions: true })
+            {
+                _resultBodies = [.. (task.IsCompletedSuccessfully ? task.Result : []).Select((g, i) => new SceneBody(g, MainWindow.Palette[i % MainWindow.Palette.Length], Pickable: false))];
+                SceneChanged?.Invoke();
+            }
+            RunResultPreview();
+        }), TaskScheduler.Default);
+    }
     public string FeatureId => _feature.Id;
 
     private int Index => _session.Document.Root.Features.IndexOf(_feature);
@@ -382,6 +456,7 @@ public sealed class FeatureDialog : IPanelTool
                 ? Ui.WarningBrush : Ui.ErrorBrush;
         _editor?.ShowResult(_error.IsVisible ? _lastError : null);
         UpdateRegions();
+        UpdateResultPreview();
         UpdateHighlights();
         UpdateHandles();
         RefreshRows();

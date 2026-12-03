@@ -147,9 +147,14 @@ public sealed class SketchMode : IViewportTool, IDisposable
             _viewport.PickAt(position, ProjectPicked);
             return;
         }
-        if (clickCount == 2 && Editor.Tool == SketchTool.Select && Editor.Hovered is { Kind: SketchItemKind.Constraint } item
-            && Editor.Feature.Constraints.FirstOrDefault(c => c.Id == item.Ref) is SketchDimension)
+        // Double-clicking a dimension edits it, whatever the tool (dropping what the first click started).
+        if (clickCount == 2 && Editor.Candidates.FirstOrDefault(c => c.Kind == SketchItemKind.Constraint
+                && Editor.Feature.Constraints.Any(d => d.Id == c.Ref && d is SketchDimension)) is { Ref: not null } item)
         {
+            if (Editor.Tool != SketchTool.Select)
+            {
+                Editor.Finish();
+            }
             EditDimension(item.Ref);
             return;
         }
@@ -509,6 +514,11 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     private void RemoveInputBoxes()
     {
+        // A focused box that goes away would leave the keyboard nowhere (Esc would reach nothing).
+        if (_inputBoxes.Any(b => b.IsFocused))
+        {
+            _viewport.Focus();
+        }
         foreach (var box in _inputBoxes)
         {
             _inputLayer.Children.Remove(box);

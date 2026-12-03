@@ -23,7 +23,7 @@ namespace CheeseCAD.App;
 /// </summary>
 public sealed class MainWindow : Window
 {
-    private static readonly Vector3[] Palette =
+    internal static readonly Vector3[] Palette =
     [
         new(0.93f, 0.74f, 0.27f),
         new(0.62f, 0.70f, 0.78f),
@@ -937,9 +937,10 @@ public sealed class MainWindow : Window
     private void UpdateScene()
     {
         var ghost = _panelTool?.GhostBodies == true;
+        var pickable = !ghost || _panelTool?.GhostPickable == true;
         var scene = _session.Bodies
             .Select((b, i) => new SceneBody(b.Geometry, Palette[i % Palette.Length], !_browser.Hidden.Contains(b.Body.Id),
-                Opacity: ghost ? 0.3f : 1, Pickable: !ghost))
+                Opacity: ghost ? 0.3f : 1, Pickable: pickable))
             .Concat(_panelTool?.ExtraBodies ?? [])
             .ToList();
         _viewport.SetScene(scene, _fitOnNextBuild && scene.Count > 0);
@@ -1130,6 +1131,10 @@ public sealed class MainWindow : Window
     {
         _panelTool = tool;
         _viewport.Tool = tool;
+        if (tool is FeatureDialog dialog)
+        {
+            dialog.SceneChanged = UpdateScene;
+        }
         _panelHost.Children.Add(tool.Panel);
         tool.OnRebuilt();
         UpdateScene();

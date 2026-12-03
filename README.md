@@ -120,7 +120,8 @@ plane**. Each opens a dialog that previews live:
 | Preselect | select edges, faces or bodies first, then start Fillet, Chamfer, Shell, Pattern… |
 
 While a field picks, the timeline rolls back to just before the feature, so you
-pick the feature's input. Plane and axis fields (offset plane, mirror,
+pick the feature's input; that input is drawn see-through over the result (fillet,
+chamfer, shell, hole, pattern, mirror…), so you see the effect while clicking. Plane and axis fields (offset plane, mirror,
 revolve, pattern) show the origin planes or axes, construction planes and
 sketch lines to click, besides faces and edges of the model. Holes: click a
 planar face where each hole goes (click a spot again to remove it); the spots
