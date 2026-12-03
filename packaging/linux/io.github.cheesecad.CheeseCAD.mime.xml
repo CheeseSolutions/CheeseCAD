@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-cheesecad">
+    <comment>CheeseCAD design</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.cheese"/>
+    <icon name="io.github.cheesecad.CheeseCAD"/>
+  </mime-type>
+</mime-info>

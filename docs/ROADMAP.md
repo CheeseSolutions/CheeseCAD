@@ -138,6 +138,22 @@ starts.
 - Autosave/crash recovery, settings, shortcuts, Flatpak/AppImage build.
 - Dogfooding: re-model real Fusion parts, including one that needed workarounds.
 
+Progress (2026-12-03): Import feature (STEP/BREP stored in the document as a
+content-addressed attachment; one body per solid; offset). Export dialog and
+`ExportOptions` (format, draft/normal/fine, bodies, one file per body;
+watertightness report), also in the CLI (`--quality`). Script feature: C# via
+Roslyn (`CheeseCAD.Scripting`, compiled once per code version), inputs found in
+the code and set from the dialog with expressions (kept in the regeneration cache
+key), errors with line numbers; trust by SHA-256 of the code (prompt on open,
+remembered in settings; `--trust-scripts`; the API trusts what it adds). Editor
+on AvaloniaEdit with Roslyn completion, docs and live diagnostics. Settings,
+recent files, shortcut overrides, autosave and crash recovery, save prompts.
+AppImage script (AppDir tested; packing needs appimagetool), Flatpak manifest
+(not built yet).
+
+Not yet: dogfooding with real parts; Flatpak build; a window icon at runtime (the
+desktop file provides it once installed).
+
 ## After v0.1 (unplanned backlog)
 
 Assembly workspace (components, joints, motion), Manufacture workspace (print

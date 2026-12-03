@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CheeseCAD
+GenericName=Parametric CAD
+Comment=Parametric solid modelling for 3D printing, with C# scripting
+Exec=cheesecad %f
+Icon=io.github.cheesecad.CheeseCAD
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=CAD;3D;STEP;STL;3MF;parametric;
+MimeType=application/x-cheesecad;
+StartupWMClass=CheeseCAD

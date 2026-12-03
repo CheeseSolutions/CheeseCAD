@@ -9,8 +9,9 @@ A free, local-first, parametric CAD for solid modelling, written in C#.
 - Open formats: STEP, STL, 3MF.
 
 Status: early. M0 (foundations), M1 (headless parametric core, C# API, CLI), M2
-(constraint sketcher core), M3 (viewer), M4 (interactive sketcher) and M5
-(feature dialogs, timeline editing, measure) are done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
+(constraint sketcher core), M3 (viewer), M4 (interactive sketcher), M5
+(feature dialogs, timeline editing, measure) and most of M6 (STEP import, export
+dialog, script features with an in-app editor, autosave, packaging) are done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
 
 ```csharp
 #:project ../../src/CheeseCAD.Api/CheeseCAD.Api.csproj
@@ -126,6 +127,42 @@ volume, bounding box), or two for distance, axis-to-axis distance and angle.
 
 Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
 switches the projection.
+
+File ▸ Import (Ctrl+I) adds a STEP/BREP file as a base feature (one body per
+solid, movable, stored inside the `.cheese`). File ▸ Export picks STL, 3MF, STEP
+or BREP, the mesh quality, which bodies, and one file or one per body, then
+reports triangle counts and whether each mesh is watertight.
+
+**Script features** (Solid ▸ Script): C# code in the timeline that builds shapes
+with the kernel and `Add`s them as new bodies or as a tool to join, cut or
+intersect. Inputs declared in code (`Length("size", 10)`, `Angle`, `Count`,
+`Number`) appear in the feature dialog, where they take expressions such as
+`wall * 2`. The editor highlights C#, completes with documentation (Ctrl+Space,
+or after `.`), underlines errors as you type, and runs on Ctrl+Enter.
+
+```csharp
+var count = Count("slots", 5);
+var width = Length("width", 3);
+for (var i = 0; i < count; i++)
+    Add(Shape.Box(V(i * 2 * width, 10, -1), width, 20, 10));
+```
+
+Scripts are C# and can do anything you can, so scripts in a design you open run
+only after you allow them (remembered per script in your settings; the CLI needs
+`--trust-scripts`). Code you write in the editor is trusted.
+
+Autosave writes a recovery copy every minute (Settings) to
+`~/.local/share/cheesecad/recovery`; after a crash the next start offers it.
+Settings live in `~/.config/cheesecad/settings.json`; Help ▸ Keyboard shortcuts
+(F1) lists the keys, and `"shortcuts": { "Extrude": "Ctrl+E" }` in the settings
+file rebinds them.
+
+## Packages
+
+- AppImage: `packaging/appimage/build-appimage.sh` builds a self-contained AppDir
+  (with OCCT and TBB) in `artifacts/appimage`, and packs it if `appimagetool` is
+  on PATH. `CheeseCAD-x86_64.AppImage cli info part.cheese` runs the CLI.
+- Flatpak: `packaging/flatpak/` (manifest written, not yet built; see its README).
 
 ## Licence
 
