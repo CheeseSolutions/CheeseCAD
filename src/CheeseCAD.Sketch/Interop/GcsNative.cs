@@ -110,6 +110,9 @@ internal static partial class GcsNative
     [LibraryImport(Library, EntryPoint = "cc_gcs_solve")]
     public static partial int Solve(SystemHandle system, out int status, out int dofs);
 
+    [LibraryImport(Library, EntryPoint = "cc_gcs_free_params")]
+    public static unsafe partial int FreeParams(SystemHandle system, int* @params, int capacity, out int count);
+
     [LibraryImport(Library, EntryPoint = "cc_gcs_conflicting")]
     public static unsafe partial int Conflicting(SystemHandle system, int* tags, int capacity, out int count);
 

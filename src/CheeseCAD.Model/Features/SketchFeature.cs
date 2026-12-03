@@ -30,17 +30,18 @@ public sealed class SketchFeature : Feature
     public string NewConstraintId() => $"c{NextConstraintNumber++}";
 
     /// <summary>Solves the sketch with the given parameter values (and optionally dragged points).</summary>
-    public SketchSolution Solve(ParameterValues parameters, IReadOnlyDictionary<string, Vec2>? moved = null) =>
-        SketchSolver.Solve(Entities, Constraints, parameters, moved);
+    public SketchSolution Solve(ParameterValues parameters, IReadOnlyDictionary<string, Vec2>? moved = null, bool pin = false) =>
+        SketchSolver.Solve(Entities, Constraints, parameters, moved, pin);
 
     /// <summary>
     /// Stores solved geometry as the entities' new positions (plain numbers), e.g. after
     /// the user dragged something. Expressions in entity positions are replaced; dimensions
     /// keep their expressions.
     /// </summary>
-    public void ApplySolution(SketchSolution solution)
+    /// <param name="only">If given, only these entities take their solved geometry; the rest keep their expressions.</param>
+    public void ApplySolution(SketchSolution solution, IReadOnlySet<string>? only = null)
     {
-        Entities = [.. Entities.Select(e => solution.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e)];
+        Entities = [.. Entities.Select(e => (only is null || only.Contains(e.Id)) && solution.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e)];
     }
 
     public override ModelState Execute(FeatureContext context, ModelState state)

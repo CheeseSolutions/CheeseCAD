@@ -555,3 +555,26 @@ int32_t cc_gcs_redundant(const cc_gcs_system* sys, int32_t* tags, int32_t capaci
 }
 
 }  // extern "C"
+
+int32_t cc_gcs_free_params(cc_gcs_system* sys, int32_t* params, int32_t capacity, int32_t* count)
+{
+    CC_CHECK(sys && count, "null argument");
+    return guarded([&]() -> int32_t {
+        GCS::VEC_pD dependent;
+        sys->gcs.getDependentParams(dependent);
+        // With no (driving) constraints the diagnosis stops before naming dependent
+        // parameters, yet everything is free.
+        const bool allFree = dependent.empty() && sys->gcs.dofsNumber() > 0;
+        std::vector<int32_t> indices;
+        for (size_t i = 0; i < sys->params.size(); ++i) {
+            if (allFree ? !sys->fixed[i] : std::find(dependent.begin(), dependent.end(), &sys->params[i]) != dependent.end()) {
+                indices.push_back(static_cast<int32_t>(i));
+            }
+        }
+        *count = static_cast<int32_t>(indices.size());
+        for (int32_t i = 0; i < capacity && static_cast<size_t>(i) < indices.size(); ++i) {
+            params[i] = indices[i];
+        }
+        return CC_GCS_OK;
+    });
+}

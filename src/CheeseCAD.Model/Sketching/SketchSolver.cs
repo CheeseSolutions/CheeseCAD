@@ -17,6 +17,16 @@ public sealed record SketchSolution(
     IReadOnlyList<string> Conflicting,
     IReadOnlyList<string> Redundant)
 {
+    /// <summary>Point references (<c>e3.start</c>, <c>e7</c>) the constraints don't pin down.</summary>
+    public IReadOnlySet<string> FreePoints { get; init; } = new HashSet<string>();
+
+    /// <summary>Entities with any remaining freedom (a point, radius or angle).</summary>
+    public IReadOnlySet<string> FreeEntities { get; init; } = new HashSet<string>();
+
+    /// <summary>True when the entity (or point reference) can't move any more.</summary>
+    public bool IsFixed(string reference) =>
+        DegreesOfFreedom is not null && !FreePoints.Contains(reference) && !FreeEntities.Contains(reference);
+
     public bool Succeeded => Status == SolveStatus.Success && Conflicting.Count == 0;
 
     public bool FullyConstrained => DegreesOfFreedom == 0;
@@ -36,13 +46,16 @@ public static class SketchSolver
     /// <summary>
     /// Solves a sketch. <paramref name="moved"/> overrides the starting position of
     /// some points (by point reference): that's a drag, the solver then settles the
-    /// sketch as close to that position as the constraints allow.
+    /// sketch as close to that position as the constraints allow. With
+    /// <paramref name="pin"/> the moved points are held exactly where they were put
+    /// (fails if constraints don't allow it).
     /// </summary>
     public static SketchSolution Solve(
         IReadOnlyList<SketchEntity> entities,
         IReadOnlyList<SketchConstraint> constraints,
         ParameterValues parameters,
-        IReadOnlyDictionary<string, Vec2>? moved = null)
+        IReadOnlyDictionary<string, Vec2>? moved = null,
+        bool pin = false)
     {
         var start = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
         var byId = new Dictionary<string, SketchEntity>(StringComparer.Ordinal);
@@ -66,7 +79,7 @@ public static class SketchSolver
             return new SketchSolution(start, SolveStatus.Success, null, [], []);
         }
         using var builder = new Builder(start, parameters);
-        return builder.Run(constraints, moved);
+        return builder.Run(constraints, moved, pin);
     }
 
     private sealed class Builder : IDisposable
@@ -91,7 +104,7 @@ public static class SketchSolver
 
         public void Dispose() => _system.Dispose();
 
-        public SketchSolution Run(IReadOnlyList<SketchConstraint> constraints, IReadOnlyDictionary<string, Vec2>? moved)
+        public SketchSolution Run(IReadOnlyList<SketchConstraint> constraints, IReadOnlyDictionary<string, Vec2>? moved, bool pin)
         {
             CollectPoints();
             foreach (var (point, target) in moved ?? new Dictionary<string, Vec2>())
@@ -112,7 +125,7 @@ public static class SketchSolver
                         break;
                 }
             }
-            CreateGeometry(moved);
+            CreateGeometry(moved, pin);
 
             var tags = new Dictionary<int, string>();
             for (var i = 0; i < constraints.Count; i++)
@@ -133,7 +146,12 @@ public static class SketchSolver
             var result = _system.Solve();
             var conflicting = result.Conflicting.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
             var redundant = result.Redundant.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
-            return new SketchSolution(ReadBack(), result.Status, result.DegreesOfFreedom, conflicting, redundant);
+            var (freePoints, freeEntities) = Freedom(result.FreeParams);
+            return new SketchSolution(ReadBack(), result.Status, result.DegreesOfFreedom, conflicting, redundant)
+            {
+                FreePoints = freePoints,
+                FreeEntities = freeEntities,
+            };
         }
 
         // ------------------------------------------------------------ points and references
@@ -217,7 +235,7 @@ public static class SketchSolver
 
         // ------------------------------------------------------------ geometry
 
-        private void CreateGeometry(IReadOnlyDictionary<string, Vec2>? moved)
+        private void CreateGeometry(IReadOnlyDictionary<string, Vec2>? moved, bool pin)
         {
             foreach (var key in _parent.Keys.ToList())
             {
@@ -228,7 +246,7 @@ public static class SketchSolver
                     var members = _parent.Keys.Where(k => Find(k) == root).ToList();
                     var draggedMember = members.FirstOrDefault(m => moved?.ContainsKey(m) == true);
                     var position = _position[draggedMember ?? root];
-                    _points[root] = _system.AddPoint(position.X, position.Y, isFixed: root == Origin);
+                    _points[root] = _system.AddPoint(position.X, position.Y, isFixed: root == Origin || (pin && draggedMember is not null));
                 }
             }
             var o = _points[Find(Origin)];
@@ -454,6 +472,31 @@ public static class SketchSolver
         }
 
         // ------------------------------------------------------------ results
+
+        private (HashSet<string> Points, HashSet<string> Entities) Freedom(IReadOnlySet<Param> free)
+        {
+            var points = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var key in _parent.Keys)
+            {
+                var p = _points[Find(key)];
+                if (free.Contains(p.X) || free.Contains(p.Y))
+                {
+                    points.Add(key);
+                }
+            }
+            var entities = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (id, curve) in _start)
+            {
+                var moving = PointsOf(curve).Any(p => points.Contains(p.Role.Length == 0 ? id : $"{id}.{p.Role}"))
+                    || (_circles.TryGetValue(id, out var c) && free.Contains(c.Radius))
+                    || (_arcs.TryGetValue(id, out var a) && (free.Contains(a.Radius) || free.Contains(a.StartAngle) || free.Contains(a.EndAngle)));
+                if (moving)
+                {
+                    entities.Add(id);
+                }
+            }
+            return (points, entities);
+        }
 
         private Dictionary<string, SketchCurve> ReadBack()
         {

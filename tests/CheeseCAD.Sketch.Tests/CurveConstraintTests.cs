@@ -135,6 +135,27 @@ public sealed class CurveConstraintTests
     }
 
     [Fact]
+    public void Free_params_name_the_unconstrained_geometry()
+    {
+        using var s = new ConstraintSystem();
+        var a = s.AddPoint(0, 0, isFixed: true);
+        var b = s.AddPoint(10, 1);
+        var free = s.AddPoint(5, 5);
+        var line = s.AddLine(a, b);
+        s.Horizontal(line, 1);
+        s.Distance(a, b, s.AddParam(10, isFixed: true), 2);
+        s.AddLine(b, free);
+
+        var result = s.Solve();
+
+        Assert.Equal(2, result.DegreesOfFreedom);
+        Assert.Contains(free.X, result.FreeParams);
+        Assert.Contains(free.Y, result.FreeParams);
+        Assert.DoesNotContain(b.X, result.FreeParams);
+        Assert.DoesNotContain(b.Y, result.FreeParams);
+    }
+
+    [Fact]
     public void Conflicts_never_report_internal_arc_rules()
     {
         using var s = new ConstraintSystem();

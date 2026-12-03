@@ -1,0 +1,1288 @@
+using System.Globalization;
+using CheeseCAD.Kernel;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Features;
+using static CheeseCAD.Model.Sketching.Editing.SketchGeometry;
+
+namespace CheeseCAD.Model.Sketching.Editing;
+
+public enum SketchItemKind
+{
+    Point,
+    Curve,
+    Constraint,
+}
+
+/// <summary>Something selectable in a sketch: a point (<c>e3.start</c>, <c>origin</c>), a curve (<c>e3</c>, <c>x-axis</c>) or a constraint (<c>c4</c>).</summary>
+public readonly record struct SketchItem(SketchItemKind Kind, string Ref)
+{
+    public override string ToString() => $"{Kind} {Ref}";
+}
+
+public enum SketchTool
+{
+    Select,
+    Line,
+    Rectangle,
+    CenterRectangle,
+    Circle,
+    Arc,
+    Point,
+}
+
+public enum ConstraintCommand
+{
+    Coincident,
+    Horizontal,
+    Vertical,
+    Parallel,
+    Perpendicular,
+    Tangent,
+    Equal,
+    Concentric,
+    Midpoint,
+    Symmetric,
+    Fix,
+}
+
+/// <summary>
+/// A constraint glyph or dimension to draw. Dimensions have a measuring line from
+/// <see cref="From"/> to <see cref="To"/>.
+/// </summary>
+public sealed record Annotation(SketchItem Item, Vec2 Anchor, string Text, bool IsDimension, Vec2? From = null, Vec2? To = null);
+
+/// <summary>Where the cursor snapped while drawing, and what will be inferred from it.</summary>
+public sealed record SnapResult(Vec2 Position, string? PointRef = null, string? CurveRef = null, bool Horizontal = false, bool Vertical = false);
+
+/// <summary>
+/// Interactive sketch editing, independent of any UI toolkit. The host feeds it pointer
+/// positions in sketch-plane coordinates plus the size of a screen pixel there; it
+/// keeps the solved sketch, selection, hover candidates (cycled with Tab), drawing
+/// previews and annotations up to date. Every change is one undoable transaction on
+/// the document, and is checked by solving first: changes that would over-constrain
+/// the sketch are refused with a message.
+/// </summary>
+public sealed class SketchEditor
+{
+    private const double PickPixels = 8;
+    private const double AngleSnap = 2.5 * Math.PI / 180;
+
+    private readonly Document _document;
+    private readonly Func<ParameterValues> _parameters;
+    private readonly Action<string, Action> _commit;
+    private readonly HashSet<SketchItem> _selection = [];
+    private readonly List<SketchItem> _candidates = [];
+    private readonly List<Vec2> _clicks = [];
+    private readonly List<SnapResult> _snaps = [];
+    private SketchSolution? _dragSolution;
+    private (Vec2 Start, SketchItem Item, Dictionary<string, Vec2> Origins)? _drag;
+    private Vec2? _boxStart;
+    private Vec2 _pointer;
+    private double _pixel = 0.1;
+    private SketchTool _tool;
+    private string? _chainEnd;
+    private string? _chainFirst;
+
+    public SketchEditor(Document document, string sketchId, Func<ParameterValues>? parameters = null, Action<string, Action>? commit = null)
+    {
+        _document = document;
+        SketchId = sketchId;
+        _parameters = parameters ?? (() => document.EvaluateParameters());
+        _commit = commit ?? document.Transact;
+        if (document.Root.Find(sketchId) is not SketchFeature)
+        {
+            throw new ArgumentException($"'{sketchId}' isn't a sketch.", nameof(sketchId));
+        }
+        Refresh();
+    }
+
+    public string SketchId { get; }
+
+    /// <summary>The sketch being edited (looked up each time: undo replaces the document's features).</summary>
+    public SketchFeature Feature => _document.Root.Find(SketchId) as SketchFeature
+        ?? throw new InvalidOperationException($"Sketch {SketchId} no longer exists.");
+
+    /// <summary>The solved sketch; while dragging, the drag's live solution.</summary>
+    public SketchSolution Solution { get; private set; } = null!;
+
+    /// <summary>Last problem or hint for the user (cleared by the next successful action).</summary>
+    public string? Message { get; private set; }
+
+    public IReadOnlySet<SketchItem> Selection => _selection;
+
+    /// <summary>Everything under the cursor, best first; <see cref="Hovered"/> is the one Tab has cycled to.</summary>
+    public IReadOnlyList<SketchItem> Candidates => _candidates;
+
+    public int CandidateIndex { get; private set; }
+
+    public SketchItem? Hovered => _candidates.Count == 0 ? null : _candidates[CandidateIndex % _candidates.Count];
+
+    /// <summary>Geometry the active tool would create (drawn dashed).</summary>
+    public IReadOnlyList<SketchCurve> Preview { get; private set; } = [];
+
+    public SnapResult? Snap { get; private set; }
+
+    /// <summary>Box selection in progress: corners, and whether it's a crossing box (dragged right to left).</summary>
+    public (Vec2 A, Vec2 B, bool Crossing)? SelectionBox => _boxStart is { } s && (_pointer - s).Length > 3 * _pixel
+        ? (s, _pointer, _pointer.X < s.X)
+        : null;
+
+    public bool IsDragging => _dragSolution is not null;
+
+    /// <summary>Raised after anything visible changed.</summary>
+    public event Action? Changed;
+
+    public SketchTool Tool
+    {
+        get => _tool;
+        set
+        {
+            _tool = value;
+            ResetTool();
+            Message = Hint;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>What the active tool expects next.</summary>
+    public string Hint => _tool switch
+    {
+        SketchTool.Line => _clicks.Count == 0 ? "Line: click the start point." : "Line: click the next point; Enter or Esc ends the chain.",
+        SketchTool.Rectangle => _clicks.Count == 0 ? "Rectangle: click the first corner." : "Rectangle: click the opposite corner.",
+        SketchTool.CenterRectangle => _clicks.Count == 0 ? "Center rectangle: click the centre." : "Center rectangle: click a corner.",
+        SketchTool.Circle => _clicks.Count == 0 ? "Circle: click the centre." : "Circle: click a point on the circle.",
+        SketchTool.Arc => _clicks.Count switch
+        {
+            0 => "Arc: click the centre.",
+            1 => "Arc: click the start point.",
+            _ => "Arc: click the end point (counter-clockwise).",
+        },
+        SketchTool.Point => "Point: click to place.",
+        _ => "Select: click or box-select; drag to move; Tab cycles overlapping items.",
+    };
+
+    /// <summary>Re-solves after an outside change (undo, parameter edit).</summary>
+    public void Refresh()
+    {
+        var feature = Feature;
+        Solution = feature.Solve(_parameters());
+        _selection.RemoveWhere(item => !Exists(item));
+        _candidates.RemoveAll(item => !Exists(item));
+        Changed?.Invoke();
+    }
+
+    private bool Exists(SketchItem item) => item.Kind switch
+    {
+        SketchItemKind.Constraint => Feature.Constraints.Any(c => c.Id == item.Ref),
+        SketchItemKind.Point => item.Ref == "origin" || TryPoint(item.Ref, out _),
+        _ => item.Ref is "x-axis" or "y-axis" || Solution.Curves.ContainsKey(item.Ref),
+    };
+
+    // ---------------------------------------------------------------- pointer input
+
+    /// <param name="p">Cursor in sketch coordinates.</param>
+    /// <param name="pixel">Size of one screen pixel at the cursor, in sketch units.</param>
+    public void PointerMoved(Vec2 p, double pixel)
+    {
+        _pointer = p;
+        _pixel = pixel;
+        if (_drag is { } drag)
+        {
+            if (_dragSolution is null && (p - drag.Start).Length < 3 * pixel)
+            {
+                return;
+            }
+            var delta = p - drag.Start;
+            var moved = drag.Origins.ToDictionary(kv => kv.Key, kv => kv.Value + delta, StringComparer.Ordinal);
+            // Hold the dragged points under the cursor; if the constraints don't allow
+            // that, let the solver settle as close as it can.
+            var solution = Feature.Solve(_parameters(), moved, pin: true);
+            if (!solution.Succeeded)
+            {
+                solution = Feature.Solve(_parameters(), moved);
+            }
+            if (solution.Succeeded)
+            {
+                _dragSolution = solution;
+                Solution = solution;
+            }
+            Changed?.Invoke();
+            return;
+        }
+        if (_boxStart is null)
+        {
+            UpdateCandidates(p);
+        }
+        if (_tool != SketchTool.Select)
+        {
+            Snap = SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null);
+            Preview = BuildPreview(Snap.Position);
+        }
+        Changed?.Invoke();
+    }
+
+    public void PointerPressed(Vec2 p, double pixel, bool additive)
+    {
+        PointerMoved(p, pixel);
+        if (_tool != SketchTool.Select)
+        {
+            Click(Snap ?? new SnapResult(p));
+            return;
+        }
+        if (Hovered is { Kind: SketchItemKind.Point or SketchItemKind.Curve } item && item.Ref is not ("origin" or "x-axis" or "y-axis"))
+        {
+            _drag = (p, item, DragOrigins(item));
+        }
+        else if (Hovered is null)
+        {
+            _boxStart = p;
+        }
+    }
+
+    public void PointerReleased(Vec2 p, double pixel, bool additive)
+    {
+        _pointer = p;
+        _pixel = pixel;
+        if (_drag is { } drag)
+        {
+            _drag = null;
+            if (_dragSolution is { } solution)
+            {
+                _dragSolution = null;
+                CommitSolution("Drag", solution);
+                return;
+            }
+            SelectClicked(drag.Item, additive);
+            return;
+        }
+        if (_boxStart is { } start)
+        {
+            var box = SelectionBox;
+            _boxStart = null;
+            if (box is { } b)
+            {
+                BoxSelect(b.A, b.B, b.Crossing, additive);
+            }
+            else if (_tool == SketchTool.Select)
+            {
+                SelectClicked(null, additive);
+            }
+            UpdateCandidates(p);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Tab: the next of the overlapping items under the cursor becomes the hovered one.</summary>
+    public void CycleCandidates()
+    {
+        if (_candidates.Count > 1)
+        {
+            CandidateIndex = (CandidateIndex + 1) % _candidates.Count;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Picks a specific candidate (e.g. from a disambiguation list) as if clicked.</summary>
+    public void SelectCandidate(SketchItem item, bool additive) => SelectClicked(item, additive);
+
+    /// <summary>Esc: cancels the tool's current step, then the tool, then the selection.</summary>
+    public void Cancel()
+    {
+        if (_drag is not null)
+        {
+            _drag = null;
+            _dragSolution = null;
+            Refresh();
+            return;
+        }
+        if (_clicks.Count > 0)
+        {
+            ResetTool();
+        }
+        else if (_tool != SketchTool.Select)
+        {
+            _tool = SketchTool.Select;
+            ResetTool();
+        }
+        else
+        {
+            _selection.Clear();
+        }
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Enter: ends a line chain.</summary>
+    public void Finish()
+    {
+        ResetTool();
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    public void SelectAll()
+    {
+        foreach (var id in Solution.Curves.Keys)
+        {
+            _selection.Add(new SketchItem(Solution.Curves[id] is PointCurve ? SketchItemKind.Point : SketchItemKind.Curve, id));
+        }
+        Changed?.Invoke();
+    }
+
+    private void SelectClicked(SketchItem? item, bool additive)
+    {
+        if (!additive)
+        {
+            _selection.Clear();
+        }
+        if (item is { } i && !_selection.Remove(i))
+        {
+            _selection.Add(i);
+        }
+        Changed?.Invoke();
+    }
+
+    private void BoxSelect(Vec2 a, Vec2 b, bool crossing, bool additive)
+    {
+        if (!additive)
+        {
+            _selection.Clear();
+        }
+        var (min, max) = (new Vec2(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)), new Vec2(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)));
+        bool Inside(Vec2 p) => p.X >= min.X && p.X <= max.X && p.Y >= min.Y && p.Y <= max.Y;
+        foreach (var (id, curve) in Solution.Curves)
+        {
+            var samples = Samples(curve).ToList();
+            var hit = crossing ? samples.Any(Inside) : samples.All(Inside);
+            if (hit)
+            {
+                _selection.Add(new SketchItem(curve is PointCurve ? SketchItemKind.Point : SketchItemKind.Curve, id));
+            }
+        }
+    }
+
+    private Dictionary<string, Vec2> DragOrigins(SketchItem item)
+    {
+        if (item.Kind == SketchItemKind.Point && TryPoint(item.Ref, out var p))
+        {
+            return new(StringComparer.Ordinal) { [item.Ref] = p };
+        }
+        if (item.Kind == SketchItemKind.Curve && Solution.Curves.TryGetValue(item.Ref, out var curve))
+        {
+            // Moving a curve moves its points; circles and arcs move by their centre.
+            var points = curve is CircleCurve or ArcCurve
+                ? Points(curve).Where(x => x.Role == "center")
+                : Points(curve);
+            return points.ToDictionary(x => x.Role.Length == 0 ? item.Ref : $"{item.Ref}.{x.Role}", x => x.Position, StringComparer.Ordinal);
+        }
+        return new(StringComparer.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- hit testing
+
+    private void UpdateCandidates(Vec2 p)
+    {
+        var found = HitTest(p, PickPixels * _pixel);
+        // Keep the Tab choice only while the cursor stays over the same items.
+        if (!found.ToHashSet().SetEquals(_candidates))
+        {
+            CandidateIndex = 0;
+        }
+        else if (Hovered is { } h)
+        {
+            CandidateIndex = Math.Max(0, found.IndexOf(h));
+        }
+        _candidates.Clear();
+        _candidates.AddRange(found);
+    }
+
+    /// <summary>Items within <paramref name="tolerance"/> of <paramref name="p"/>: points, then constraints, then curves, nearest first.</summary>
+    public List<SketchItem> HitTest(Vec2 p, double tolerance)
+    {
+        var hits = new List<(int Priority, double Distance, SketchItem Item)>();
+        var seenPoints = new List<Vec2>();
+        foreach (var (reference, position) in AllPoints())
+        {
+            var d = (position - p).Length;
+            // One entry per location: coincident points are the same point.
+            if (d <= tolerance && !seenPoints.Any(s => (s - position).Length < 1e-9))
+            {
+                seenPoints.Add(position);
+                hits.Add((0, d, new SketchItem(SketchItemKind.Point, reference)));
+            }
+        }
+        foreach (var annotation in Annotations(_pixel))
+        {
+            var d = (annotation.Anchor - p).Length;
+            if (d <= tolerance * 1.5)
+            {
+                hits.Add((1, d, annotation.Item));
+            }
+        }
+        foreach (var (id, curve) in Solution.Curves)
+        {
+            if (curve is PointCurve)
+            {
+                continue;
+            }
+            var d = (Closest(curve, p) - p).Length;
+            if (d <= tolerance)
+            {
+                hits.Add((2, d, new SketchItem(SketchItemKind.Curve, id)));
+            }
+        }
+        foreach (var (axis, direction) in new[] { ("x-axis", new Vec2(1, 0)), ("y-axis", new Vec2(0, 1)) })
+        {
+            var d = (ClosestOnLine(Vec2.Zero, direction, p) - p).Length;
+            if (d <= tolerance)
+            {
+                hits.Add((3, d, new SketchItem(SketchItemKind.Curve, axis)));
+            }
+        }
+        return [.. hits.OrderBy(h => h.Priority).ThenBy(h => h.Distance).Select(h => h.Item)];
+    }
+
+    private IEnumerable<(string Ref, Vec2 Position)> AllPoints()
+    {
+        yield return ("origin", Vec2.Zero);
+        foreach (var (id, curve) in Solution.Curves)
+        {
+            foreach (var (role, position) in Points(curve))
+            {
+                yield return (role.Length == 0 ? id : $"{id}.{role}", position);
+            }
+        }
+    }
+
+    public bool TryPoint(string reference, out Vec2 position)
+    {
+        if (reference == "origin")
+        {
+            position = Vec2.Zero;
+            return true;
+        }
+        var dot = reference.IndexOf('.');
+        var (id, role) = dot < 0 ? (reference, "") : (reference[..dot], reference[(dot + 1)..]);
+        if (Solution.Curves.TryGetValue(id, out var curve))
+        {
+            foreach (var (r, p) in Points(curve))
+            {
+                if (r == role)
+                {
+                    position = p;
+                    return true;
+                }
+            }
+        }
+        position = default;
+        return false;
+    }
+
+    private SketchCurve? CurveOf(string reference) => reference switch
+    {
+        "x-axis" => new LineCurve(Vec2.Zero, new Vec2(1, 0)),
+        "y-axis" => new LineCurve(Vec2.Zero, new Vec2(0, 1)),
+        _ => Solution.Curves.GetValueOrDefault(reference),
+    };
+
+    // ---------------------------------------------------------------- drawing tools
+
+    /// <summary>Where a click at <paramref name="p"/> lands: on a point, on a curve, or level/plumb with the previous click.</summary>
+    public SnapResult SnapAt(Vec2 p, Vec2? previous)
+    {
+        var tolerance = PickPixels * _pixel;
+        var point = AllPoints()
+            .Select(x => (x.Ref, x.Position, Distance: (x.Position - p).Length))
+            .Where(x => x.Distance <= tolerance)
+            .OrderBy(x => x.Distance)
+            .FirstOrDefault();
+        if (point.Ref is not null)
+        {
+            return new SnapResult(point.Position, PointRef: point.Ref);
+        }
+
+        var snapped = p;
+        var (horizontal, vertical) = (false, false);
+        if (previous is { } q && (p - q).Length > tolerance)
+        {
+            var angle = Math.Abs(Math.Atan2(p.Y - q.Y, p.X - q.X));
+            if (Math.Min(angle, Math.PI - angle) < AngleSnap)
+            {
+                snapped = new Vec2(p.X, q.Y);
+                horizontal = true;
+            }
+            else if (Math.Abs(angle - Math.PI / 2) < AngleSnap)
+            {
+                snapped = new Vec2(q.X, p.Y);
+                vertical = true;
+            }
+        }
+
+        var curve = Solution.Curves
+            .Where(c => c.Value is not PointCurve)
+            .Select(c => (c.Key, Position: Closest(c.Value, p)))
+            .Select(c => (c.Key, c.Position, Distance: (c.Position - p).Length))
+            .Where(c => c.Distance <= tolerance)
+            .OrderBy(c => c.Distance)
+            .FirstOrDefault();
+        if (curve.Key is not null && !horizontal && !vertical)
+        {
+            return new SnapResult(curve.Position, CurveRef: curve.Key);
+        }
+        return new SnapResult(snapped, Horizontal: horizontal, Vertical: vertical);
+    }
+
+    private void ResetTool()
+    {
+        _clicks.Clear();
+        _snaps.Clear();
+        _chainEnd = null;
+        _chainFirst = null;
+        Preview = [];
+        Snap = null;
+    }
+
+    private void Click(SnapResult snap)
+    {
+        var p = snap.Position;
+        if (_clicks.Count > 0 && (p - _clicks[^1]).Length < 2 * _pixel)
+        {
+            return;
+        }
+        _clicks.Add(p);
+        _snaps.Add(snap);
+        switch (_tool)
+        {
+            case SketchTool.Point:
+                CreatePoint();
+                break;
+            case SketchTool.Line when _clicks.Count == 2:
+                CreateLine();
+                break;
+            case SketchTool.Rectangle or SketchTool.CenterRectangle when _clicks.Count == 2:
+                CreateRectangle(centered: _tool == SketchTool.CenterRectangle);
+                break;
+            case SketchTool.Circle when _clicks.Count == 2:
+                CreateCircle();
+                break;
+            case SketchTool.Arc when _clicks.Count == 3:
+                CreateArc();
+                break;
+        }
+        Message = Hint;
+        Preview = BuildPreview(p);
+        Changed?.Invoke();
+    }
+
+    private List<SketchCurve> BuildPreview(Vec2 p)
+    {
+        if (_clicks.Count == 0)
+        {
+            return [];
+        }
+        var a = _clicks[0];
+        switch (_tool)
+        {
+            case SketchTool.Line:
+                return [new LineCurve(_clicks[^1], p)];
+            case SketchTool.Rectangle:
+                return RectangleLines(a, p);
+            case SketchTool.CenterRectangle:
+                return RectangleLines(a - (p - a), p);
+            case SketchTool.Circle when (p - a).Length > 0:
+                return [new CircleCurve(a, (p - a).Length)];
+            case SketchTool.Arc when _clicks.Count == 1 && (p - a).Length > 0:
+                return [new LineCurve(a, p)];
+            case SketchTool.Arc when _clicks.Count == 2:
+                var r = (_clicks[1] - a).Length;
+                var a0 = Math.Atan2(_clicks[1].Y - a.Y, _clicks[1].X - a.X);
+                var a1 = Math.Atan2(p.Y - a.Y, p.X - a.X);
+                return r > 0 ? [new ArcCurve(a, r, a0, a0 + Normalize(a1 - a0))] : [];
+            default:
+                return [];
+        }
+    }
+
+    private static List<SketchCurve> RectangleLines(Vec2 a, Vec2 c)
+    {
+        var (b, d) = (new Vec2(c.X, a.Y), new Vec2(a.X, c.Y));
+        return [new LineCurve(a, b), new LineCurve(b, c), new LineCurve(c, d), new LineCurve(d, a)];
+    }
+
+    /// <summary>Constraints implied by where a new point landed.</summary>
+    private static IEnumerable<SketchConstraint> Inferred(SketchFeature f, SnapResult snap, string newPoint)
+    {
+        if (snap.PointRef is { } other)
+        {
+            yield return new CoincidentConstraint { Id = f.NewConstraintId(), A = newPoint, B = other };
+        }
+        else if (snap.CurveRef is { } curve)
+        {
+            yield return new PointOnConstraint { Id = f.NewConstraintId(), Point = newPoint, Curve = curve };
+        }
+    }
+
+    private void CreatePoint()
+    {
+        var snap = _snaps[0];
+        Change("Point", (f, entities, constraints) =>
+        {
+            var id = f.NewEntityId();
+            entities.Add(new SketchPoint { Id = id, Position = (snap.Position.X, snap.Position.Y) });
+            constraints.AddRange(Inferred(f, snap, id));
+        });
+        ResetTool();
+    }
+
+    private void CreateLine()
+    {
+        var (startSnap, endSnap) = (_snaps[0], _snaps[1]);
+        var previousEnd = _chainEnd;
+        string? lineId = null;
+        var ok = Change("Line", (f, entities, constraints) =>
+        {
+            lineId = f.NewEntityId();
+            entities.Add(new SketchLine { Id = lineId, Start = (startSnap.Position.X, startSnap.Position.Y), End = (endSnap.Position.X, endSnap.Position.Y) });
+            if (previousEnd is not null)
+            {
+                constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{lineId}.start", B = previousEnd });
+            }
+            else
+            {
+                constraints.AddRange(Inferred(f, startSnap, $"{lineId}.start"));
+            }
+            constraints.AddRange(Inferred(f, endSnap, $"{lineId}.end"));
+            if (endSnap.Horizontal)
+            {
+                constraints.Add(new HorizontalConstraint { Id = f.NewConstraintId(), A = lineId });
+            }
+            else if (endSnap.Vertical)
+            {
+                constraints.Add(new VerticalConstraint { Id = f.NewConstraintId(), A = lineId });
+            }
+        });
+        if (!ok)
+        {
+            ResetTool();
+            return;
+        }
+        _chainFirst ??= $"{lineId}.start";
+        // Closing the loop (or landing on existing geometry) ends the chain.
+        var closed = endSnap.PointRef is not null && (endSnap.PointRef == _chainFirst || previousEnd is null && endSnap.PointRef == startSnap.PointRef);
+        if (closed || endSnap.PointRef is not null && previousEnd is not null)
+        {
+            ResetTool();
+            return;
+        }
+        _chainEnd = $"{lineId}.end";
+        _clicks.RemoveAt(0);
+        _snaps.RemoveAt(0);
+        _snaps[0] = _snaps[0] with { PointRef = _chainEnd, CurveRef = null };
+    }
+
+    private void CreateRectangle(bool centered)
+    {
+        var (first, second) = (_snaps[0], _snaps[1]);
+        var (a, c) = centered ? (first.Position - (second.Position - first.Position), second.Position) : (first.Position, second.Position);
+        if (Math.Abs(a.X - c.X) < 1e-9 || Math.Abs(a.Y - c.Y) < 1e-9)
+        {
+            Message = "A rectangle needs width and height.";
+            ResetTool();
+            return;
+        }
+        Change(centered ? "Center rectangle" : "Rectangle", (f, entities, constraints) =>
+        {
+            var lines = RectangleLines(a, c).Cast<LineCurve>().ToList();
+            var ids = lines.Select(_ => f.NewEntityId()).ToList();
+            for (var i = 0; i < 4; i++)
+            {
+                entities.Add(new SketchLine { Id = ids[i], Start = (lines[i].Start.X, lines[i].Start.Y), End = (lines[i].End.X, lines[i].End.Y) });
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{ids[i]}.end", B = $"{ids[(i + 1) % 4]}.start" });
+            }
+            constraints.Add(new HorizontalConstraint { Id = f.NewConstraintId(), A = ids[0] });
+            constraints.Add(new VerticalConstraint { Id = f.NewConstraintId(), A = ids[1] });
+            constraints.Add(new HorizontalConstraint { Id = f.NewConstraintId(), A = ids[2] });
+            constraints.Add(new VerticalConstraint { Id = f.NewConstraintId(), A = ids[3] });
+            if (centered)
+            {
+                var center = f.NewEntityId();
+                entities.Add(new SketchPoint { Id = center, Position = (first.Position.X, first.Position.Y), Construction = true });
+                constraints.Add(new SymmetricConstraint { Id = f.NewConstraintId(), A = $"{ids[0]}.start", B = $"{ids[2]}.start", About = center });
+                constraints.AddRange(Inferred(f, first, center));
+            }
+            else
+            {
+                constraints.AddRange(Inferred(f, first, $"{ids[0]}.start"));
+            }
+            constraints.AddRange(Inferred(f, second, $"{ids[2]}.start"));
+        });
+        ResetTool();
+    }
+
+    private void CreateCircle()
+    {
+        var (center, rim) = (_snaps[0], _snaps[1]);
+        var radius = (rim.Position - center.Position).Length;
+        Change("Circle", (f, entities, constraints) =>
+        {
+            var id = f.NewEntityId();
+            entities.Add(new SketchCircle { Id = id, Center = (center.Position.X, center.Position.Y), Radius = radius });
+            constraints.AddRange(Inferred(f, center, $"{id}.center"));
+            if (rim.PointRef is { } through)
+            {
+                constraints.Add(new PointOnConstraint { Id = f.NewConstraintId(), Point = through, Curve = id });
+            }
+        });
+        ResetTool();
+    }
+
+    private void CreateArc()
+    {
+        var (center, start, end) = (_snaps[0], _snaps[1], _snaps[2]);
+        var c = center.Position;
+        var radius = (start.Position - c).Length;
+        var a0 = Math.Atan2(start.Position.Y - c.Y, start.Position.X - c.X);
+        var a1 = Math.Atan2(end.Position.Y - c.Y, end.Position.X - c.X);
+        var sweep = Normalize(a1 - a0);
+        if (radius < 1e-9 || sweep < 1e-6)
+        {
+            Message = "An arc needs a radius and a sweep.";
+            ResetTool();
+            return;
+        }
+        Change("Arc", (f, entities, constraints) =>
+        {
+            var id = f.NewEntityId();
+            entities.Add(new SketchArc
+            {
+                Id = id,
+                Center = (c.X, c.Y),
+                Radius = radius,
+                StartAngle = a0 * 180 / Math.PI,
+                EndAngle = (a0 + sweep) * 180 / Math.PI,
+            });
+            constraints.AddRange(Inferred(f, center, $"{id}.center"));
+            constraints.AddRange(Inferred(f, start, $"{id}.start"));
+            if (end.PointRef is { } p)
+            {
+                constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{id}.end", B = p });
+            }
+        });
+        ResetTool();
+    }
+
+    // ---------------------------------------------------------------- commands on the selection
+
+    private List<SketchItem> Selected(SketchItemKind kind) => [.. _selection.Where(s => s.Kind == kind).OrderBy(s => s.Ref, StringComparer.Ordinal)];
+
+    private bool IsLine(string reference) => CurveOf(reference) is LineCurve;
+
+    private bool IsCircular(string reference) => CurveOf(reference) is CircleCurve or ArcCurve;
+
+    /// <summary>Applies a constraint to the selected items. Returns false (with <see cref="Message"/>) if they don't fit.</summary>
+    public bool Apply(ConstraintCommand command)
+    {
+        var points = Selected(SketchItemKind.Point).Select(s => s.Ref).ToList();
+        var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
+        var lines = curves.Where(IsLine).ToList();
+        var circular = curves.Where(IsCircular).ToList();
+        var made = new List<Func<SketchFeature, SketchConstraint>>();
+
+        switch (command)
+        {
+            case ConstraintCommand.Coincident when points.Count == 2 && curves.Count == 0:
+                made.Add(f => new CoincidentConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1] });
+                break;
+            case ConstraintCommand.Coincident when points.Count == 1 && curves.Count == 1:
+                made.Add(f => new PointOnConstraint { Id = f.NewConstraintId(), Point = points[0], Curve = curves[0] });
+                break;
+            case ConstraintCommand.Horizontal or ConstraintCommand.Vertical when points.Count == 2 && curves.Count == 0:
+                made.Add(f => command == ConstraintCommand.Horizontal
+                    ? new HorizontalConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1] }
+                    : new VerticalConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1] });
+                break;
+            case ConstraintCommand.Horizontal or ConstraintCommand.Vertical when points.Count == 0 && lines.Count > 0 && lines.Count == curves.Count:
+                foreach (var line in lines.Where(l => l is not ("x-axis" or "y-axis")))
+                {
+                    made.Add(f => command == ConstraintCommand.Horizontal
+                        ? new HorizontalConstraint { Id = f.NewConstraintId(), A = line }
+                        : new VerticalConstraint { Id = f.NewConstraintId(), A = line });
+                }
+                break;
+            case ConstraintCommand.Parallel or ConstraintCommand.Perpendicular when points.Count == 0 && lines.Count == 2 && curves.Count == 2:
+                made.Add(f => command == ConstraintCommand.Parallel
+                    ? new ParallelConstraint { Id = f.NewConstraintId(), A = lines[0], B = lines[1] }
+                    : new PerpendicularConstraint { Id = f.NewConstraintId(), A = lines[0], B = lines[1] });
+                break;
+            case ConstraintCommand.Tangent when points.Count == 0 && curves.Count == 2 && circular.Count >= 1:
+                made.Add(f => new TangentConstraint { Id = f.NewConstraintId(), A = curves[0], B = curves[1] });
+                break;
+            case ConstraintCommand.Equal when points.Count == 0 && curves.Count >= 2 && (lines.Count == curves.Count || circular.Count == curves.Count):
+                for (var i = 1; i < curves.Count; i++)
+                {
+                    var (a, b) = (curves[0], curves[i]);
+                    made.Add(f => new EqualConstraint { Id = f.NewConstraintId(), A = a, B = b });
+                }
+                break;
+            case ConstraintCommand.Concentric when points.Count == 0 && circular.Count == 2 && curves.Count == 2:
+                made.Add(f => new ConcentricConstraint { Id = f.NewConstraintId(), A = circular[0], B = circular[1] });
+                break;
+            case ConstraintCommand.Midpoint when points.Count == 1 && lines.Count == 1 && curves.Count == 1:
+                made.Add(f => new MidpointConstraint { Id = f.NewConstraintId(), Point = points[0], Line = lines[0] });
+                break;
+            case ConstraintCommand.Symmetric when points.Count == 2 && lines.Count == 1 && curves.Count == 1:
+                made.Add(f => new SymmetricConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1], About = lines[0] });
+                break;
+            case ConstraintCommand.Symmetric when points.Count == 3 && curves.Count == 0:
+                made.Add(f => new SymmetricConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1], About = points[2] });
+                break;
+            case ConstraintCommand.Fix when points.Count + curves.Count > 0:
+                foreach (var target in points.Concat(curves).Where(t => t is not ("origin" or "x-axis" or "y-axis")))
+                {
+                    made.Add(f => new FixConstraint { Id = f.NewConstraintId(), Target = target });
+                }
+                break;
+        }
+
+        if (made.Count == 0)
+        {
+            Message = $"{command}: select {Expectation(command)}.";
+            Changed?.Invoke();
+            return false;
+        }
+        return Change(command.ToString(), (f, _, constraints) => constraints.AddRange(made.Select(m => m(f))));
+    }
+
+    private static string Expectation(ConstraintCommand command) => command switch
+    {
+        ConstraintCommand.Coincident => "two points, or a point and a curve",
+        ConstraintCommand.Horizontal or ConstraintCommand.Vertical => "lines, or two points",
+        ConstraintCommand.Parallel or ConstraintCommand.Perpendicular => "two lines",
+        ConstraintCommand.Tangent => "a circle/arc and a line or another circle/arc",
+        ConstraintCommand.Equal => "two or more lines, or two or more circles/arcs",
+        ConstraintCommand.Concentric => "two circles/arcs",
+        ConstraintCommand.Midpoint => "a point and a line",
+        ConstraintCommand.Symmetric => "two points and a line (or a centre point)",
+        _ => "points or curves",
+    };
+
+    /// <summary>
+    /// Dimensions the selection with its current measurement: a line's length, a circle's
+    /// diameter, an arc's radius, the distance between two points or a point and a line,
+    /// or the angle between two lines. Returns the new dimension's id (to edit its value).
+    /// </summary>
+    public string? AddDimension()
+    {
+        var points = Selected(SketchItemKind.Point).Select(s => s.Ref).ToList();
+        var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
+        Func<SketchFeature, SketchDimension>? make = null;
+        if (points.Count == 0 && curves.Count == 1 && CurveOf(curves[0]) is { } curve)
+        {
+            make = curve switch
+            {
+                LineCurve l => f => new DistanceDimension { Id = f.NewConstraintId(), A = $"{curves[0]}.start", B = $"{curves[0]}.end", Value = Number((l.End - l.Start).Length) },
+                CircleCurve c => f => new DiameterDimension { Id = f.NewConstraintId(), Curve = curves[0], Value = Number(2 * c.Radius) },
+                ArcCurve a => f => new RadiusDimension { Id = f.NewConstraintId(), Curve = curves[0], Value = Number(a.Radius) },
+                _ => null,
+            };
+        }
+        else if (points.Count == 2 && curves.Count == 0 && TryPoint(points[0], out var p0) && TryPoint(points[1], out var p1))
+        {
+            make = f => new DistanceDimension { Id = f.NewConstraintId(), A = points[0], B = points[1], Value = Number((p1 - p0).Length) };
+        }
+        else if (points.Count == 1 && curves.Count == 1 && IsLine(curves[0]) && TryPoint(points[0], out var p) && CurveOf(curves[0]) is LineCurve line)
+        {
+            make = f => new DistanceDimension { Id = f.NewConstraintId(), A = points[0], B = curves[0], Value = Number((ClosestOnLine(line.Start, line.End, p) - p).Length) };
+        }
+        else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve l1 && CurveOf(curves[1]) is LineCurve l2)
+        {
+            var angle = Math.Abs(Math.IEEERemainder(Math.Atan2(l2.End.Y - l2.Start.Y, l2.End.X - l2.Start.X) - Math.Atan2(l1.End.Y - l1.Start.Y, l1.End.X - l1.Start.X), 2 * Math.PI));
+            make = f => new AngleDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = $"{Number(angle * 180 / Math.PI).Text} deg" };
+        }
+        if (make is null)
+        {
+            Message = "Dimension: select a line, circle or arc, two points, a point and a line, or two lines.";
+            Changed?.Invoke();
+            return null;
+        }
+        string? id = null;
+        var ok = Change("Dimension", (f, _, constraints) =>
+        {
+            var dimension = make(f);
+            id = dimension.Id;
+            constraints.Add(dimension);
+        });
+        if (ok)
+        {
+            _selection.Clear();
+            _selection.Add(new SketchItem(SketchItemKind.Constraint, id!));
+            Changed?.Invoke();
+        }
+        return ok ? id : null;
+    }
+
+    /// <summary>Changes a dimension's value (a number or an expression over parameters).</summary>
+    public bool SetDimension(string constraintId, string expression)
+    {
+        var text = expression.Trim();
+        if (Feature.Constraints.FirstOrDefault(c => c.Id == constraintId) is not SketchDimension dimension)
+        {
+            Message = $"{constraintId} isn't a dimension.";
+            Changed?.Invoke();
+            return false;
+        }
+        try
+        {
+            _parameters().Evaluate(new Expr(text), dimension is AngleDimension ? ValueKind.Angle : ValueKind.Length);
+        }
+        catch (ExpressionException e)
+        {
+            Message = $"'{text}': {e.Message}";
+            Changed?.Invoke();
+            return false;
+        }
+        return Change("Edit dimension", (_, _, constraints) =>
+        {
+            var i = constraints.FindIndex(c => c.Id == constraintId);
+            constraints[i] = dimension with { Value = text };
+        });
+    }
+
+    /// <summary>Deletes the selected entities (with their constraints) and constraints.</summary>
+    public bool DeleteSelection()
+    {
+        var entityIds = _selection
+            .Where(s => s.Kind != SketchItemKind.Constraint)
+            .Select(s => s.Kind == SketchItemKind.Point && s.Ref.Contains('.') ? null : s.Ref)
+            .Where(r => r is not null && Solution.Curves.ContainsKey(r))
+            .Select(r => r!)
+            .ToHashSet(StringComparer.Ordinal);
+        var constraintIds = _selection.Where(s => s.Kind == SketchItemKind.Constraint).Select(s => s.Ref).ToHashSet(StringComparer.Ordinal);
+        if (entityIds.Count == 0 && constraintIds.Count == 0)
+        {
+            Message = "Nothing to delete (end points go with their curve).";
+            Changed?.Invoke();
+            return false;
+        }
+        var ok = Change("Delete", (_, entities, constraints) =>
+        {
+            entities.RemoveAll(e => entityIds.Contains(e.Id));
+            constraints.RemoveAll(c => constraintIds.Contains(c.Id) || References(c).Any(r => entityIds.Contains(EntityOf(r))));
+        });
+        if (ok)
+        {
+            _selection.Clear();
+            Changed?.Invoke();
+        }
+        return ok;
+    }
+
+    /// <summary>Toggles construction on the selected curves.</summary>
+    public bool ToggleConstruction()
+    {
+        var ids = Selected(SketchItemKind.Curve).Select(s => s.Ref).Where(Solution.Curves.ContainsKey).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count == 0)
+        {
+            Message = "Construction: select curves.";
+            Changed?.Invoke();
+            return false;
+        }
+        return Change("Construction", (_, entities, _) =>
+        {
+            for (var i = 0; i < entities.Count; i++)
+            {
+                if (ids.Contains(entities[i].Id))
+                {
+                    entities[i] = entities[i] with { Construction = !entities[i].Construction };
+                }
+            }
+        });
+    }
+
+    private static string EntityOf(string reference) => reference.IndexOf('.') is var dot and >= 0 ? reference[..dot] : reference;
+
+    /// <summary>Every point/curve reference a constraint uses.</summary>
+    public static IEnumerable<string> References(SketchConstraint constraint) => constraint switch
+    {
+        CoincidentConstraint c => [c.A, c.B],
+        ConcentricConstraint c => [c.A, c.B],
+        PointOnConstraint c => [c.Point, c.Curve],
+        HorizontalConstraint c => c.B is null ? [c.A] : [c.A, c.B],
+        VerticalConstraint c => c.B is null ? [c.A] : [c.A, c.B],
+        ParallelConstraint c => [c.A, c.B],
+        PerpendicularConstraint c => [c.A, c.B],
+        TangentConstraint c => [c.A, c.B],
+        EqualConstraint c => [c.A, c.B],
+        MidpointConstraint c => [c.Point, c.Line],
+        SymmetricConstraint c => [c.A, c.B, c.About],
+        FixConstraint c => [c.Target],
+        DistanceDimension c => [c.A, c.B],
+        HorizontalDistanceDimension c => [c.A, c.B],
+        VerticalDistanceDimension c => [c.A, c.B],
+        RadiusDimension c => [c.Curve],
+        DiameterDimension c => [c.Curve],
+        AngleDimension c => [c.A, c.B],
+        _ => [],
+    };
+
+    // ---------------------------------------------------------------- committing
+
+    private static Expr Number(double value) => new(Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Builds a change on copies of the entity and constraint lists, solves the result and
+    /// commits it as one transaction unless it over-constrains the sketch.
+    /// </summary>
+    private bool Change(string name, Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> build)
+    {
+        var feature = Feature;
+        var entities = feature.Entities.ToList();
+        var constraints = feature.Constraints.ToList();
+        build(feature, entities, constraints);
+        SketchSolution solution;
+        try
+        {
+            solution = SketchSolver.Solve(entities, constraints, _parameters());
+        }
+        catch (ModelException e)
+        {
+            Message = e.Message;
+            Changed?.Invoke();
+            return false;
+        }
+        if (solution.Conflicting.Count > 0)
+        {
+            Message = $"{name}: that would over-constrain the sketch (conflicts: {string.Join(", ", solution.Conflicting)}).";
+            Changed?.Invoke();
+            return false;
+        }
+        if (solution.Status != Sketch.SolveStatus.Success)
+        {
+            Message = $"{name}: the sketch can't be solved that way.";
+            Changed?.Invoke();
+            return false;
+        }
+        // The solver happily satisfies e.g. horizontal + vertical by shrinking a line to
+        // nothing; treat collapsing existing geometry as over-constraining.
+        if (Collapsed(Solution, solution) is { } collapsed)
+        {
+            Message = $"{name}: that would collapse {collapsed} to nothing.";
+            Changed?.Invoke();
+            return false;
+        }
+        var before = Solution;
+        _commit(name, () =>
+        {
+            var f = Feature;
+            f.Entities = entities;
+            f.Constraints = constraints;
+            StoreMoved(f, before, solution);
+        });
+        Message = solution.Redundant.Count > 0 ? $"Note: redundant constraints {string.Join(", ", solution.Redundant)}." : null;
+        Refresh();
+        return true;
+    }
+
+    private static string? Collapsed(SketchSolution before, SketchSolution after)
+    {
+        static double Size(SketchCurve c) => c switch
+        {
+            LineCurve l => (l.End - l.Start).Length,
+            CircleCurve k => k.Radius,
+            ArcCurve a => a.Radius,
+            _ => double.PositiveInfinity,
+        };
+        foreach (var (id, curve) in after.Curves)
+        {
+            var was = before.Curves.TryGetValue(id, out var old) ? Size(old) : double.PositiveInfinity;
+            if (Size(curve) < 1e-6 && was > 1e-6)
+            {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    private void CommitSolution(string name, SketchSolution solution)
+    {
+        var before = Feature.Solve(_parameters());
+        _commit(name, () => StoreMoved(Feature, before, solution));
+        Refresh();
+    }
+
+    /// <summary>
+    /// Stores solved positions for entities the solver moved, so the sketch stays where
+    /// the user sees it. Untouched entities keep their (possibly parametric) expressions.
+    /// </summary>
+    private static void StoreMoved(SketchFeature feature, SketchSolution before, SketchSolution after)
+    {
+        var moved = after.Curves
+            .Where(kv => !before.Curves.TryGetValue(kv.Key, out var old) || !Same(old, kv.Value))
+            .Select(kv => kv.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        feature.ApplySolution(after, moved);
+    }
+
+    private static bool Same(SketchCurve a, SketchCurve b)
+    {
+        var pa = Points(a).ToList();
+        var pb = Points(b).ToList();
+        var radius = (a, b) switch
+        {
+            (CircleCurve x, CircleCurve y) => Math.Abs(x.Radius - y.Radius),
+            (ArcCurve x, ArcCurve y) => Math.Abs(x.Radius - y.Radius),
+            _ => 0,
+        };
+        return pa.Count == pb.Count && pa.Zip(pb).All(z => (z.First.Position - z.Second.Position).Length < 1e-9) && radius < 1e-9;
+    }
+
+    // ---------------------------------------------------------------- annotations
+
+    /// <summary>Constraint glyphs and dimensions to draw, laid out for the given pixel size.</summary>
+    public IReadOnlyList<Annotation> Annotations(double pixel)
+    {
+        var result = new List<Annotation>();
+        var glyphCount = new Dictionary<string, int>(StringComparer.Ordinal);
+        var values = TryParameters();
+        foreach (var constraint in Feature.Constraints)
+        {
+            var item = new SketchItem(SketchItemKind.Constraint, constraint.Id);
+            if (constraint is SketchDimension dimension)
+            {
+                if (Dimension(dimension, item, pixel, values) is { } a)
+                {
+                    result.Add(a);
+                }
+                continue;
+            }
+            var (glyph, hosts) = Glyph(constraint);
+            foreach (var host in hosts)
+            {
+                if (GlyphSpot(host, pixel, glyphCount) is { } spot)
+                {
+                    result.Add(new Annotation(item, spot, glyph, false));
+                }
+            }
+        }
+        return result;
+    }
+
+    private ParameterValues? TryParameters()
+    {
+        try
+        {
+            return _parameters();
+        }
+        catch (Exception e) when (e is ModelException or ExpressionException)
+        {
+            return null;
+        }
+    }
+
+    private static (string Glyph, string[] Hosts) Glyph(SketchConstraint constraint) => constraint switch
+    {
+        HorizontalConstraint { B: null } c => ("H", [c.A]),
+        HorizontalConstraint c => ("H", [c.A, c.B!]),
+        VerticalConstraint { B: null } c => ("V", [c.A]),
+        VerticalConstraint c => ("V", [c.A, c.B!]),
+        ParallelConstraint c => ("∥", [c.A, c.B]),
+        PerpendicularConstraint c => ("⊥", [c.A, c.B]),
+        TangentConstraint c => ("T", [c.A, c.B]),
+        EqualConstraint c => ("=", [c.A, c.B]),
+        ConcentricConstraint c => ("◎", [c.A]),
+        MidpointConstraint c => ("M", [c.Point]),
+        PointOnConstraint c => ("∘", [c.Point]),
+        SymmetricConstraint c => ("S", [c.A, c.B]),
+        FixConstraint c => ("Fix", [c.Target]),
+        _ => ("", []),
+    };
+
+    private Vec2? GlyphSpot(string host, double pixel, Dictionary<string, int> count)
+    {
+        if (host is "origin" or "x-axis" or "y-axis")
+        {
+            return null;
+        }
+        var n = count.GetValueOrDefault(host);
+        count[host] = n + 1;
+        if (host.Contains('.') || Solution.Curves.GetValueOrDefault(host) is PointCurve)
+        {
+            return TryPoint(host, out var p) ? p + new Vec2(12 + 14 * n, 12) * pixel : null;
+        }
+        if (!Solution.Curves.TryGetValue(host, out var curve))
+        {
+            return null;
+        }
+        var (position, outward, along) = LabelSpot(curve);
+        return position + outward * (14 * pixel) + along * (14 * pixel * n);
+    }
+
+    private Annotation? Dimension(SketchDimension dimension, SketchItem item, double pixel, ParameterValues? values)
+    {
+        var offset = 20 * pixel;
+        string Label(ValueKind kind, string prefix = "", string suffix = "")
+        {
+            var text = dimension.Value.Text;
+            string number;
+            try
+            {
+                var v = values?.Evaluate(dimension.Value, kind);
+                number = v is { } x ? (kind == ValueKind.Angle ? x * 180 / Math.PI : x).ToString("0.##", CultureInfo.InvariantCulture) : "?";
+            }
+            catch (ExpressionException)
+            {
+                number = "?";
+            }
+            var plain = double.TryParse(text.Replace("mm", "").Replace("deg", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+            return plain ? $"{prefix}{number}{suffix}" : $"{prefix}{text} = {number}{suffix}";
+        }
+
+        switch (dimension)
+        {
+            case DistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
+            {
+                var n = Perpendicular(Normalized(b - a));
+                var (from, to) = (a + n * offset, b + n * offset);
+                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
+            }
+            case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
+            {
+                var foot = ClosestOnLine(line.Start, line.End, a);
+                return new Annotation(item, (a + foot) * 0.5, Label(ValueKind.Length), true, a, foot);
+            }
+            case HorizontalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
+            {
+                var y = Math.Max(a.Y, b.Y) + offset;
+                var (from, to) = (new Vec2(a.X, y), new Vec2(b.X, y));
+                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
+            }
+            case VerticalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
+            {
+                var x = Math.Max(a.X, b.X) + offset;
+                var (from, to) = (new Vec2(x, a.Y), new Vec2(x, b.Y));
+                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
+            }
+            case RadiusDimension r when CurveOf(r.Curve) is { } c && LabelSpot(c) is var (spot, outward, _) && Center(c) is { } center:
+                return new Annotation(item, spot + outward * offset, Label(ValueKind.Length, "R"), true, center, spot);
+            case DiameterDimension r when CurveOf(r.Curve) is { } c && LabelSpot(c) is var (spot, outward, _) && Center(c) is { } center:
+                return new Annotation(item, spot + outward * offset, Label(ValueKind.Length, "⌀"), true, center - (spot - center), spot);
+            case AngleDimension a when CurveOf(a.A) is LineCurve l1 && CurveOf(a.B) is LineCurve l2:
+            {
+                var mid = ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
+                return new Annotation(item, mid, Label(ValueKind.Angle, suffix: "°"), true);
+            }
+            default:
+                return null;
+        }
+    }
+
+    private static Vec2? Center(SketchCurve curve) => curve switch
+    {
+        CircleCurve c => c.Center,
+        ArcCurve a => a.Center,
+        _ => null,
+    };
+}

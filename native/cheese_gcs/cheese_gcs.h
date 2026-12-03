@@ -108,6 +108,9 @@ CC_GCS_API int32_t cc_gcs_solve(cc_gcs_system* sys, int32_t* status, int32_t* do
 
 // Tags found conflicting / redundant by the last cc_gcs_solve. Writes up to
 // `capacity` tags into `tags` and the total count into `count`.
+// Parameters the constraints don't determine (after the last solve), as parameter
+// indices. Geometry using only determined parameters is fully constrained.
+CC_GCS_API int32_t cc_gcs_free_params(cc_gcs_system* sys, int32_t* params, int32_t capacity, int32_t* count);
 CC_GCS_API int32_t cc_gcs_conflicting(const cc_gcs_system* sys, int32_t* tags, int32_t capacity, int32_t* count);
 CC_GCS_API int32_t cc_gcs_redundant(const cc_gcs_system* sys, int32_t* tags, int32_t capacity, int32_t* count);
 

@@ -50,6 +50,9 @@ public enum SolveStatus
 /// <param name="Redundant">Tags of constraints that are implied by others.</param>
 public sealed record SolveResult(SolveStatus Status, int DegreesOfFreedom, IReadOnlyList<int> Conflicting, IReadOnlyList<int> Redundant)
 {
+    /// <summary>Parameters the constraints leave free (empty when fully constrained).</summary>
+    public IReadOnlySet<Param> FreeParams { get; init; } = new HashSet<Param>();
+
     public bool Succeeded => Status == SolveStatus.Success;
 }
 
@@ -207,7 +210,21 @@ public sealed class ConstraintSystem : IDisposable
     public SolveResult Solve()
     {
         GcsNative.Check(GcsNative.Solve(_handle, out var status, out var dofs));
-        return new SolveResult((SolveStatus)status, dofs, ReadTags(conflicting: true), ReadTags(conflicting: false));
+        return new SolveResult((SolveStatus)status, dofs, ReadTags(conflicting: true), ReadTags(conflicting: false))
+        {
+            FreeParams = ReadFreeParams(),
+        };
+    }
+
+    private unsafe HashSet<Param> ReadFreeParams()
+    {
+        GcsNative.Check(GcsNative.FreeParams(_handle, null, 0, out var count));
+        var indices = new int[count];
+        fixed (int* p = indices)
+        {
+            GcsNative.Check(GcsNative.FreeParams(_handle, p, count, out _));
+        }
+        return [.. indices.Select(i => new Param(i))];
     }
 
     private unsafe int[] ReadTags(bool conflicting)
