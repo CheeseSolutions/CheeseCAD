@@ -29,8 +29,11 @@ public abstract class Feature
 }
 
 /// <summary>What a feature gets while executing.</summary>
-public sealed class FeatureContext(string featureId, ParameterValues parameters)
+public sealed class FeatureContext(string featureId, ParameterValues parameters, AttachmentStore? attachments = null)
 {
+    /// <summary>The document's binary attachments (imported geometry, ...).</summary>
+    public AttachmentStore Attachments { get; } = attachments ?? new AttachmentStore();
+
     private readonly List<string> _warnings = [];
 
     public string FeatureId { get; } = featureId;

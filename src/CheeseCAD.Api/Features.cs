@@ -41,6 +41,18 @@ public sealed class Sweep : FeatureRef
     public Body Body => new(Id);
 }
 
+/// <summary>Imported geometry.</summary>
+public sealed class Imported : FeatureRef
+{
+    internal Imported(Feature feature) : base(feature) { }
+
+    /// <summary>The body, when the file held one solid.</summary>
+    public Body Body => new(Id);
+
+    /// <summary>The n-th solid (from 1), when the file held several.</summary>
+    public Body Solid(int n) => new($"{Id}.{n}");
+}
+
 /// <summary>A body, identified by the feature that created it.</summary>
 public sealed record Body(string Id)
 {

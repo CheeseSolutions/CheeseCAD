@@ -27,6 +27,9 @@ public sealed class Document
 
     public Component Root { get; private set; } = new();
 
+    /// <summary>Binary content (imported geometry). Not part of undo: entries are immutable and named by content.</summary>
+    public AttachmentStore Attachments { get; private set; } = new();
+
     /// <summary>Raised after any transaction, undo or redo.</summary>
     public event Action? Changed;
 
@@ -58,7 +61,7 @@ public sealed class Document
 
     /// <summary>Regenerates the root component, reusing cached feature results where nothing changed.</summary>
     public RegenResult Regenerate(IReadOnlyDictionary<string, Expr>? parameterOverrides = null) =>
-        _regenerator.Run(Root, EvaluateParameters(parameterOverrides), Root.ActiveCount);
+        _regenerator.Run(Root, EvaluateParameters(parameterOverrides), Root.ActiveCount, Attachments);
 
     /// <summary>
     /// Captures the document as it is now and returns a regeneration of that snapshot,
@@ -70,7 +73,8 @@ public sealed class Document
         var options = DocumentJson.Options;
         var root = JsonSerializer.Deserialize<Component>(JsonSerializer.SerializeToNode(Root, options), options) ?? new Component();
         var parameters = EvaluateParameters();
-        return () => _regenerator.Run(root, parameters, root.ActiveCount);
+        var attachments = Attachments;
+        return () => _regenerator.Run(root, parameters, root.ActiveCount, attachments);
     }
 
     // ---------------------------------------------------------------- undo
@@ -191,7 +195,15 @@ public sealed class Document
         };
         foreach (var (name, node) in root)
         {
-            if (name is not ("format" or "version" or "parameters" or "design"))
+            if (name == "attachments" && node is JsonObject embedded)
+            {
+                // Plain .json documents carry their attachments inline, base64-encoded.
+                foreach (var (key, value) in embedded)
+                {
+                    document.Attachments.Set(key, Convert.FromBase64String((string?)value ?? ""));
+                }
+            }
+            else if (name is not ("format" or "version" or "parameters" or "design"))
             {
                 document._extraSections[name] = node?.DeepClone();
             }
@@ -207,16 +219,36 @@ public sealed class Document
     {
         var json = ToJson();
         var temp = path + ".tmp";
+        // Only attachments still referenced (an undone import leaves its geometry behind).
+        var attachments = Attachments.Names.Where(n => json.Contains($"\"{n}\"", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
         if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
+            if (attachments.Count > 0)
+            {
+                var node = JsonNode.Parse(json)!.AsObject();
+                var embedded = new JsonObject();
+                foreach (var name in attachments)
+                {
+                    embedded[name] = Convert.ToBase64String(Attachments.Get(name));
+                }
+                node["attachments"] = embedded;
+                json = node.ToJsonString(DocumentJson.Options);
+            }
             File.WriteAllText(temp, json);
         }
         else
         {
             using var stream = File.Create(temp);
             using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
-            using var writer = new StreamWriter(zip.CreateEntry("document.json", CompressionLevel.Optimal).Open());
-            writer.Write(json);
+            using (var writer = new StreamWriter(zip.CreateEntry("document.json", CompressionLevel.Optimal).Open()))
+            {
+                writer.Write(json);
+            }
+            foreach (var name in attachments)
+            {
+                using var entry = zip.CreateEntry($"attachments/{name}", CompressionLevel.Optimal).Open();
+                entry.Write(Attachments.Get(name));
+            }
         }
         File.Move(temp, path, overwrite: true);
     }
@@ -230,6 +262,14 @@ public sealed class Document
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.GetEntry("document.json") ?? throw new FormatException($"{path} has no document.json.");
         using var reader = new StreamReader(entry.Open());
-        return FromJson(reader.ReadToEnd());
+        var document = FromJson(reader.ReadToEnd());
+        foreach (var attachment in zip.Entries.Where(e => e.FullName.StartsWith("attachments/", StringComparison.Ordinal) && e.Name.Length > 0))
+        {
+            using var content = attachment.Open();
+            using var buffer = new MemoryStream();
+            content.CopyTo(buffer);
+            document.Attachments.Set(attachment.Name, buffer.ToArray());
+        }
+        return document;
     }
 }

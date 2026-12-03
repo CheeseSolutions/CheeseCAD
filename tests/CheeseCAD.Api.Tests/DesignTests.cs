@@ -226,4 +226,30 @@ public sealed class DesignTests
         Assert.Equal(4 * (40 * 30 * 5 - 2 * insert), body.Volume, 1e-3);
         Assert.Throws<ArgumentException>(() => d.Hole(top, "M7 nonsense"));
     }
+
+    [Fact]
+    public void Imported_step_can_be_modified_and_exported_watertight()
+    {
+        var dir = Directory.CreateTempSubdirectory("cheesecad-api-").FullName;
+        try
+        {
+            var source = new Design();
+            source.Extrude(source.Sketch(Plane.XY, s => s.Rectangle(0, 0, 20, 20)), 10);
+            source.Export(Path.Combine(dir, "part.step"));
+
+            var d = new Design();
+            var part = d.Import(Path.Combine(dir, "part.step"), z: 5);
+            d.Fillet(part.Body.Edges, 1);
+            d.Build();
+            var files = Model.Export.Exporter.Export(d.Document.Regenerate().State, Path.Combine(dir, "out.stl"));
+
+            Assert.True(Assert.Single(files).Watertight);
+            Assert.True(new FileInfo(Path.Combine(dir, "out.stl")).Length > 84);
+            Assert.Equal(5, d.Build().Bodies.Single().Bounds.Min.Z, 6);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

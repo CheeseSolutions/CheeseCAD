@@ -174,6 +174,20 @@ public sealed class Design
     public FeatureRef Mirror(Plane plane, bool join = true, params Body[] bodies) =>
         new(Root.Add(new MirrorFeature { Bodies = [.. bodies.Select(b => b.Id)], Plane = plane.Reference, Join = join }));
 
+    /// <summary>
+    /// Imports a STEP or BREP file. The geometry is copied into the design, so the file
+    /// isn't needed afterwards. A single solid is <see cref="Imported.Body"/>; several
+    /// become bodies <c>{id}.1</c>, <c>{id}.2</c>, ...
+    /// </summary>
+    public Imported Import(string path, Expr? x = null, Expr? y = null, Expr? z = null)
+    {
+        var feature = ImportFeature.FromFile(Document, path);
+        feature.OffsetX = x ?? 0;
+        feature.OffsetY = y ?? 0;
+        feature.OffsetZ = z ?? 0;
+        return new(Root.Add(feature));
+    }
+
     // ---------------------------------------------------------------- results
 
     /// <summary>

@@ -46,7 +46,7 @@ public sealed class Regenerator
 
     private readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
 
-    public RegenResult Run(Component component, ParameterValues parameters, int? stopBefore = null)
+    public RegenResult Run(Component component, ParameterValues parameters, int? stopBefore = null, AttachmentStore? attachments = null)
     {
         var state = ModelState.Empty;
         var key = "root";
@@ -80,7 +80,7 @@ public sealed class Regenerator
             {
                 try
                 {
-                    var context = new FeatureContext(feature.Id, parameters);
+                    var context = new FeatureContext(feature.Id, parameters, attachments);
                     state = feature.Execute(context, state);
                     status = context.Warnings.Count == 0
                         ? new FeatureStatus(feature.Id, feature.Name, FeatureState.Ok, null, watch.Elapsed, false)

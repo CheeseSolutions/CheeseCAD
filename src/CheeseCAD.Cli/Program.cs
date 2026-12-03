@@ -75,16 +75,7 @@ internal static class Program
                     options.Outputs.Add(Next());
                     break;
                 case "--quality":
-                    options = options with
-                    {
-                        Quality = Next() switch
-                        {
-                            "draft" => new MeshQuality(0.1, 0.5),
-                            "normal" => MeshQuality.Default,
-                            "fine" => new MeshQuality(0.002, 0.05),
-                            var q => throw new ArgumentException($"Unknown quality '{q}' (draft, normal, fine)."),
-                        },
-                    };
+                    options = options with { Quality = MeshQuality.Named(Next()) };
                     break;
                 default:
                     throw new ArgumentException($"Unknown option '{args[i]}'. Run 'cheese help'.");
@@ -177,8 +168,11 @@ internal static class Program
         }
         foreach (var output in options.Outputs)
         {
-            Exporter.Export(result.State, output, options.Quality);
-            Console.WriteLine($"wrote {output}");
+            foreach (var file in Exporter.Export(result.State, output, options.Quality))
+            {
+                var mesh = file.Triangles > 0 ? $" ({file.Triangles:N0} triangles{(file.Watertight ? "" : $", {file.OpenEdges} open edges: not watertight")})" : "";
+                Console.WriteLine($"wrote {file.Path}{mesh}");
+            }
         }
         return 0;
     }
