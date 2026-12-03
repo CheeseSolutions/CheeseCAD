@@ -29,6 +29,11 @@ public abstract class Feature
 
     /// <summary>Anything outside the feature's definition that changes its result (part of the cache key).</summary>
     internal virtual string? CacheContext => null;
+
+    /// <summary>The feature's definition as the cache key sees it (presentation-only data can be left out).</summary>
+    internal virtual string CacheJson() => Json(this);
+
+    private protected static string Json(Feature feature) => System.Text.Json.JsonSerializer.Serialize(feature, Serialization.DocumentJson.Options);
 }
 
 /// <summary>What a feature gets while executing.</summary>

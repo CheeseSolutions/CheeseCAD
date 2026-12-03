@@ -135,6 +135,10 @@ public sealed record ProfileRef
 
     public (SketchResult Sketch, IReadOnlyList<SketchRegion> Regions) Resolve(ModelState state, ParameterValues values)
     {
+        if (SketchId.Length == 0)
+        {
+            throw new ModelException("No profile picked yet: click a sketch profile.");
+        }
         if (!state.Sketches.TryGetValue(SketchId, out var sketch))
         {
             throw new ModelException($"Sketch '{SketchId}' doesn't exist at this point of the timeline.");

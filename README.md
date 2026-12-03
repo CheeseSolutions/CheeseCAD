@@ -61,16 +61,22 @@ The app opens `.cheese` files (command line or File ▸ Open), shows the model w
 parameters, sketches and timeline, and reloads the file when a script rewrites it.
 Parameters can be edited in place (undoable).
 
-Viewport (Fusion-like):
+Commands are on the ribbon (SOLID, SKETCH while editing a sketch, INSPECT), in the
+menus, and on right click in the viewport.
+
+Viewport:
 
 | Action | Mouse / key |
 |---|---|
 | Select face / edge / vertex | left click (Ctrl/Shift adds), Esc clears |
-| Pan | middle drag |
-| Orbit | right drag, or Shift + middle drag |
+| Orbit | middle drag |
+| Pan | right drag, or Shift + middle drag |
+| Commands for what's under the cursor | right click (without dragging) |
 | Zoom at cursor | wheel |
 | Fit all | double middle click, or F |
 | Home / standard views | view cube, H, 1–6 (front, back, left, right, top, bottom) |
+
+Settings ▸ Mouse switches to Fusion 360's buttons (middle drag pans, Shift + middle orbits).
 
 Sketching: **Sketch ▸ New sketch on XY/XZ/YZ** or **on selected face**, or
 double-click a sketch in the browser or timeline to edit it.
@@ -84,15 +90,15 @@ double-click a sketch in the browser or timeline to edit it.
 | Offset the selection (chains stay joined; one parameter drives it) | O, then type the distance |
 | Mirror about the selected axis or construction line | M |
 | Project model edges/vertices (fixed) | toolbar ▸ Project, click edges, Esc ends |
-| End the line chain, cancel the tool, clear the selection | Enter, Esc (repeatedly) |
+| End the line chain / leave the tool (back to selecting), then clear the selection | Enter / Esc, Esc |
 | Select, add to selection | click, Ctrl/Shift + click |
 | Box select (window ➜ / crossing ⬅) | drag on empty space left-to-right / right-to-left |
 | Next of several items under the cursor | Tab, or hold the button still for a list |
 | Lasso instead of box | toolbar ▸ Lasso |
 | Move geometry (solver keeps constraints) | drag a point or curve |
-| Dimension the selection, then type a value or expression | D; double-click a dimension to edit it |
+| Dimension: click a line, circle, arc, or two items, then click where the label goes, then type the value (plain numbers are mm) | D (with a fitting selection: at once); double-click a dimension to edit it, drag its label to move it |
 | Construction toggle, delete | X, Del |
-| Constraints | toolbar (coincident, H, V, parallel, ⊥, tangent, equal, concentric, midpoint, symmetric, fix) |
+| Constraints | ribbon (coincident, H, V, parallel, ⊥, tangent, equal, concentric, midpoint, symmetric, fix): applied to a fitting selection, otherwise click the items one by one; Esc ends |
 | Finish sketch | toolbar, or Ctrl+Enter |
 
 Colours: blue geometry can still move, white is fully constrained, orange dashed
@@ -106,7 +112,7 @@ plane**. Each opens a dialog that previews live:
 
 | Action | Mouse / key |
 |---|---|
-| Pick profiles / edges / faces / bodies | click the field (it turns blue), then click in the view; Esc ends picking |
+| Pick profiles / edges / faces / bodies | click the field (it turns blue), then click in the view; Esc ends picking. Extrude and revolve start picking profiles, showing the result see-through over them |
 | Change a size | type a value or expression, or drag the blue arrow (Shift for fine steps) |
 | Apply / cancel | Enter or OK (one undo step) / Esc or Cancel |
 | Preselect | select edges, faces or bodies first, then start Fillet, Chamfer, Shell, Pattern… |

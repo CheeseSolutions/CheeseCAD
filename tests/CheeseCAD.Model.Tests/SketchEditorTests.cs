@@ -281,7 +281,7 @@ public sealed class SketchEditorTests
         Assert.Equal(8, ((CircleCurve)editor.Solution.Curves["e1"]).Radius, 6);
 
         var label = Assert.Single(editor.Annotations(Pixel), a => a.IsDimension);
-        Assert.Equal("⌀d * 2 = 16", label.Text);
+        Assert.Equal("⌀d * 2 = 16 mm", label.Text);
     }
 
     [Fact]

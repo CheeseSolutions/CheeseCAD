@@ -36,6 +36,9 @@ public sealed class Settings
     /// </summary>
     public Dictionary<string, string> Shortcuts { get; set; } = [];
 
+    /// <summary>"orbit-middle": middle-drag orbits, right-drag pans. "fusion": middle-drag pans, Shift+middle orbits.</summary>
+    public string Mouse { get; set; } = "orbit-middle";
+
     /// <summary>SHA-256 hashes of script code allowed to run (written here, or allowed when a design was opened).</summary>
     public HashSet<string> TrustedScripts { get; set; } = [];
 

@@ -57,6 +57,8 @@ public sealed class MainWindow : Window
     private string? _autosavedJson;
     private bool _closeConfirmed;
     private readonly List<RelayCommand> _commands = [];
+    private readonly Dictionary<string, (RelayCommand Command, string Gesture)> _named = new(StringComparer.Ordinal);
+    private Ribbon _ribbon = null!;
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
     private string _glInfo = "";
@@ -83,6 +85,7 @@ public sealed class MainWindow : Window
         WireEvents();
         _viewport.ShowGrid = _settings.ShowGrid;
         _viewport.SetOrthographic(_settings.Orthographic);
+        _viewport.MiddleOrbits = _settings.Mouse != "fusion";
         _autosave.Tick += (_, _) => Autosave();
         RestartAutosave();
         Opened += async (_, _) =>
@@ -129,10 +132,12 @@ public sealed class MainWindow : Window
         var root = new DockPanel();
         var menu = BuildMenu();
         DockPanel.SetDock(menu, Dock.Top);
+        _ribbon = BuildRibbon();
+        DockPanel.SetDock(_ribbon, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
         var timeline = new Border { Child = _timeline, BorderBrush = Brushes.Black, BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
         DockPanel.SetDock(timeline, Dock.Bottom);
-        root.Children.AddRange([menu, statusBar, timeline, middle]);
+        root.Children.AddRange([menu, _ribbon, statusBar, timeline, middle]);
         return root;
     }
 
@@ -157,7 +162,9 @@ public sealed class MainWindow : Window
             catch (ArgumentException)
             {
             }
-            _shortcuts.Add((menu, name, System.Text.RegularExpressions.Regex.Replace(parsed?.ToString() ?? "", @"\bD(\d)\b", "$1")));
+            var shown = System.Text.RegularExpressions.Regex.Replace(parsed?.ToString() ?? "", @"\bD(\d)\b", "$1");
+            _shortcuts.Add((menu, name, shown));
+            _named[name] = (command, shown);
             if (parsed is not null)
             {
                 var keys = parsed;
@@ -295,8 +302,121 @@ public sealed class MainWindow : Window
         return new Menu { Items = { file, edit, view, sketch, solid, inspect, select, help } };
     }
 
+    /// <summary>The ribbon: SOLID, SKETCH (while editing a sketch) and INSPECT tabs, plus quick-access buttons.</summary>
+    private Ribbon BuildRibbon()
+    {
+        string Tip(string name, string text) => _named.TryGetValue(name, out var c) && c.Gesture.Length > 0 ? $"{text} ({c.Gesture})" : text;
+        RelayCommand? Command(string name) => _named.TryGetValue(name, out var c) ? c.Command : null;
+        Button Big(string icon, string label, string name, string tip) => Ribbon.Big(icon, label, Tip(name, tip), Command(name));
+        Button Small(string icon, string name, string tip) => Ribbon.Small(icon, Tip(name, tip), Command(name));
+
+        var quick = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 16, 0),
+            Children =
+            {
+                Small("new", "New", "New design"),
+                Small("open", "Open", "Open a design"),
+                Small("save", "Save", "Save"),
+                Small("undo", "Undo", "Undo"),
+                Small("redo", "Redo", "Redo"),
+            },
+        };
+
+        // Sketch: on the selected planar face, or pick an origin plane from the menu.
+        var sketchMenu = new MenuFlyout
+        {
+            Items =
+            {
+                new MenuItem { Header = "On XY plane (top)", Command = Command("New sketch on XY") },
+                new MenuItem { Header = "On XZ plane (front)", Command = Command("New sketch on XZ") },
+                new MenuItem { Header = "On YZ plane (right)", Command = Command("New sketch on YZ") },
+                new MenuItem { Header = "On the selected face", Command = Command("New sketch on selected face") },
+            },
+        };
+        var sketch = Ribbon.Big("sketch", "Sketch", "Create a sketch: on the selected planar face, or choose a plane");
+        sketch.Click += (_, _) =>
+        {
+            if (SelectedPlanarFace() is not null)
+            {
+                NewSketchOnFace();
+            }
+            else
+            {
+                sketchMenu.ShowAt(sketch);
+            }
+        };
+        var patternMenu = new MenuFlyout
+        {
+            Items =
+            {
+                new MenuItem { Header = "Linear pattern", Command = Command("Linear pattern"), Icon = Icons.Make("linear", 16) },
+                new MenuItem { Header = "Circular pattern", Command = Command("Circular pattern"), Icon = Icons.Make("circular", 16) },
+            },
+        };
+        var pattern = Ribbon.Big("circular", "Pattern", "Linear or circular pattern of bodies", menu: patternMenu);
+
+        var solid = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                Ribbon.Group("CREATE",
+                    sketch,
+                    Big("extrude", "Extrude", "Extrude", "Extrude sketch profiles into a solid, or cut with them"),
+                    Big("revolve", "Revolve", "Revolve", "Revolve sketch profiles around an axis"),
+                    Big("hole", "Hole", "Hole", "Holes at sketch points, with printing presets (clearance, counterbore, inserts)"),
+                    pattern,
+                    Big("mirror", "Mirror", "Mirror", "Mirror bodies about a plane"),
+                    Big("script", "Script", "Script", "Geometry from C# code, with inputs that can use the parameters")),
+                Ribbon.Group("MODIFY",
+                    Big("fillet", "Fillet", "Fillet", "Round edges (select edges first, or pick them)"),
+                    Big("chamfer", "Chamfer", "Chamfer", "Bevel edges"),
+                    Big("shell", "Shell", "Shell", "Hollow a body, leaving the picked faces open"),
+                    Big("combine", "Combine", "Combine", "Join, cut or intersect bodies")),
+                Ribbon.Group("CONSTRUCT",
+                    Big("plane", "Offset plane", "Offset plane", "A plane offset from an origin plane or a planar face")),
+                Ribbon.Group("INSPECT",
+                    Big("measure", "Measure", "Measure", "Measure sizes, distances and angles")),
+                Ribbon.Group("INSERT",
+                    Big("import", "Import", "Import STEP", "Import a STEP or BREP file as a body"),
+                    Big("export", "Export", "Export", "Export STL, 3MF, STEP or BREP")),
+            },
+        };
+        var inspect = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                Ribbon.Group("INSPECT", Big("measure", "Measure", "Measure", "Measure sizes, distances and angles")),
+                Ribbon.Group("UTILITIES",
+                    Big("settings", "Settings", "Settings", "Autosave, export defaults, mouse buttons"),
+                    Big("parameters", "Shortcuts", "Keyboard shortcuts", "List of keyboard shortcuts")),
+            },
+        };
+        var ribbon = new Ribbon(quick);
+        ribbon.AddTab("SOLID", solid);
+        ribbon.AddTab("SKETCH", new Panel(), visible: false);
+        ribbon.AddTab("INSPECT", inspect);
+        return ribbon;
+    }
+
     private void WireEvents()
     {
+        // Keys go to the active tool (sketcher, dialog) wherever the focus is, unless typing in a text box.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || _viewport.Tool is not { } tool || FocusManager?.GetFocusedElement() is TextBox)
+            {
+                return;
+            }
+            if (tool.KeyDown(e.Key, e.KeyModifiers))
+            {
+                e.Handled = true;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _viewport.ContextClick += ShowViewportMenu;
         _viewport.GlReady += gl => Dispatcher.UIThread.Post(() =>
         {
             _glInfo = gl;
@@ -534,6 +654,7 @@ public sealed class MainWindow : Window
         if (await Dialogs.EditSettings(this, _settings))
         {
             RestartAutosave();
+            _viewport.MiddleOrbits = _settings.Mouse != "fusion";
         }
     }
 
@@ -798,8 +919,10 @@ public sealed class MainWindow : Window
 
     private void UpdateScene()
     {
+        var ghost = _panelTool?.GhostBodies == true;
         var scene = _session.Bodies
-            .Select((b, i) => new SceneBody(b.Geometry, Palette[i % Palette.Length], !_browser.Hidden.Contains(b.Body.Id)))
+            .Select((b, i) => new SceneBody(b.Geometry, Palette[i % Palette.Length], !_browser.Hidden.Contains(b.Body.Id),
+                Opacity: ghost ? 0.3f : 1, Pickable: !ghost))
             .Concat(_panelTool?.ExtraBodies ?? [])
             .ToList();
         _viewport.SetScene(scene, _fitOnNextBuild && scene.Count > 0);
@@ -935,7 +1058,10 @@ public sealed class MainWindow : Window
         SelectionChanged();
         _viewport.Tool = _sketchMode;
         _sketchOverlay.Active = _sketchMode;
-        _toolbarHost.Children.Add(_sketchMode.Toolbar);
+        _toolbarHost.Children.Add(_sketchMode.Status);
+        _ribbon.SetTabContent("SKETCH", _sketchMode.RibbonTab);
+        _ribbon.SetTabVisible("SKETCH", true);
+        _ribbon.Select("SKETCH");
 
         // Look straight at the sketch, framing its geometry (or the current view size).
         var points = _sketchMode.Editor.AllPoints().Select(x => x.Position).ToList();
@@ -958,6 +1084,9 @@ public sealed class MainWindow : Window
         _viewport.Tool = null;
         _sketchOverlay.Active = null;
         _toolbarHost.Children.Clear();
+        _ribbon.SetTabVisible("SKETCH", false);
+        _ribbon.SetTabContent("SKETCH", new Panel());
+        _ribbon.Select("SOLID");
         UpdateSketchDisplay();
         RefreshCommands();
     }
@@ -1040,12 +1169,91 @@ public sealed class MainWindow : Window
         .. _selection.Where(p => p.Body < _session.Bodies.Count).Select(p => _session.Bodies[p.Body].Body.Id).Distinct(),
     ];
 
+    private string? _lastCreated;
+
+    private static readonly Dictionary<string, string> KindNames = new(StringComparer.Ordinal)
+    {
+        ["extrude"] = "Extrude", ["revolve"] = "Revolve", ["hole"] = "Hole", ["fillet"] = "Fillet", ["chamfer"] = "Chamfer",
+        ["shell"] = "Shell", ["combine"] = "Combine", ["linear"] = "Linear pattern", ["circular"] = "Circular pattern",
+        ["mirror"] = "Mirror", ["script"] = "Script", ["plane"] = "Offset plane",
+    };
+
+    /// <summary>Right click in the viewport: the commands that make sense here.</summary>
+    private void ShowViewportMenu(Point at)
+    {
+        var items = new List<Control>();
+        MenuItem Entry(string header, string? icon, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled, Icon = icon is null ? null : Icons.Make(icon, 16) };
+            item.Click += (_, _) =>
+            {
+                action();
+                _viewport.Focus();
+            };
+            return item;
+        }
+        if (_sketchMode is { } sketch)
+        {
+            var editor = sketch.Editor;
+            items.Add(Entry("Finish sketch", "finish", ExitSketch));
+            if (editor.Tool != Model.Sketching.Editing.SketchTool.Select)
+            {
+                items.Add(Entry("Stop the tool (Esc)", "select", () => editor.Cancel()));
+            }
+            items.Add(new Separator());
+            items.Add(Entry("Line", "line", () => editor.Tool = Model.Sketching.Editing.SketchTool.Line));
+            items.Add(Entry("Rectangle", "rectangle", () => editor.Tool = Model.Sketching.Editing.SketchTool.Rectangle));
+            items.Add(Entry("Circle", "circle", () => editor.Tool = Model.Sketching.Editing.SketchTool.Circle));
+            items.Add(Entry("Dimension", "dimension", () => editor.Tool = Model.Sketching.Editing.SketchTool.Dimension));
+            if (editor.Selection.Count > 0)
+            {
+                items.Add(new Separator());
+                items.Add(Entry("Toggle construction", "construction", () => editor.ToggleConstruction()));
+                items.Add(Entry("Delete", "delete", () => editor.DeleteSelection()));
+            }
+        }
+        else if (_panelTool is not null)
+        {
+            items.Add(Entry("Cancel the command", "delete", () => _panelTool?.Cancel()));
+        }
+        else
+        {
+            if (_lastCreated is { } last && KindNames.TryGetValue(last, out var name))
+            {
+                items.Add(Entry($"Repeat {name}", last == "linear" || last == "circular" ? last : last, () => Create(last)));
+                items.Add(new Separator());
+            }
+            if (SelectedPlanarFace() is not null)
+            {
+                items.Add(Entry("Sketch on this face", "sketch", NewSketchOnFace));
+            }
+            var edges = _selection.Any(p => p.Kind == PickKind.Edge);
+            items.Add(Entry("Extrude", "extrude", () => Create("extrude")));
+            if (edges)
+            {
+                items.Add(Entry("Fillet", "fillet", () => Create("fillet")));
+                items.Add(Entry("Chamfer", "chamfer", () => Create("chamfer")));
+            }
+            items.Add(Entry("Measure", "measure", OpenMeasure, _session.Bodies.Count > 0));
+            items.Add(new Separator());
+            items.Add(Entry("Fit all (F)", null, () => _viewport.FitAll()));
+            items.Add(Entry("Home view (H)", null, () => _viewport.ShowView(StandardView.Home)));
+            if (_selection.Count > 0)
+            {
+                items.Add(Entry("Clear selection (Esc)", null, ClearSelection));
+            }
+        }
+        var menu = new ContextMenu { ItemsSource = items };
+        menu.Open(_viewport);
+    }
+
     private void Create(string kind)
     {
         if (_panelTool is not null || _session.Result is null)
         {
             return;
         }
+        _lastCreated = kind;
         var preferredSketch = _sketchMode?.SketchId;
         ExitSketch();
         var bodies = SelectedBodies();
@@ -1063,7 +1271,9 @@ public sealed class MainWindow : Window
                     ShowMessage("Draw a closed profile in a sketch first.");
                     return;
                 }
-                var profile = new ProfileRef { SketchId = profileSketch.Id };
+                // One profile: take it. Several: let the user click the ones they mean.
+                var single = _session.Result.State.Sketches.TryGetValue(profileSketch.Id, out var built) && built.Regions.Count == 1;
+                var profile = new ProfileRef { SketchId = single ? profileSketch.Id : "" };
                 var hasBodies = _session.Bodies.Count > 0;
                 feature = kind == "extrude"
                     ? new ExtrudeFeature { Profile = profile, Operation = hasBodies ? FeatureOperation.Join : FeatureOperation.NewBody }

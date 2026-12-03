@@ -31,6 +31,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
     private readonly Action _finish;
     private readonly TextBlock _status = new() { FontSize = 12, Margin = new Thickness(4, 4, 4, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 900 };
     private readonly Dictionary<SketchTool, Button> _toolButtons = [];
+    private readonly Dictionary<ConstraintCommand, Button> _constraintButtons = [];
     private TextBox? _dimensionBox;
     private Border? _pickList;
     private IDisposable? _longPress;
@@ -52,7 +53,18 @@ public sealed class SketchMode : IViewportTool, IDisposable
         Editor.Changed += OnEditorChanged;
         Editor.EditDimensionRequested += EditDimension;
         session.Document.Changed += OnDocumentChanged;
-        Toolbar = BuildToolbar();
+        RibbonTab = BuildRibbon();
+        Status = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(200, 30, 32, 36)),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8, 4),
+            Margin = new Thickness(8),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+            Child = _status,
+        };
         OnEditorChanged();
     }
 
@@ -60,7 +72,11 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     public Plane3 Plane { get; }
 
-    public Control Toolbar { get; }
+    /// <summary>The SKETCH ribbon tab's content.</summary>
+    public Control RibbonTab { get; }
+
+    /// <summary>Sketch state and the active tool's hint, shown over the viewport.</summary>
+    public Control Status { get; }
 
     public string SketchId => Editor.SketchId;
 
@@ -183,6 +199,9 @@ public sealed class SketchMode : IViewportTool, IDisposable
             case Key.Escape:
                 Editor.Cancel();
                 return true;
+            case Key.Enter when Editor.Tool == SketchTool.Dimension:
+                Editor.PlaceDimension(null);
+                return true;
             case Key.Enter:
                 Editor.Finish();
                 return true;
@@ -244,12 +263,15 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     // ---------------------------------------------------------------- dimensions
 
+    /// <summary>D: dimensions a fitting selection right away, otherwise starts the Dimension tool.</summary>
     private void Dimension()
     {
-        if (Editor.AddDimension() is { } id)
+        if (Editor.Selection.Count > 0 && Editor.AddDimension() is { } id)
         {
             EditDimension(id);
+            return;
         }
+        Editor.Tool = SketchTool.Dimension;
     }
 
     /// <summary>Opens the inline box for a dimension's value (a number or a parameter expression).</summary>
@@ -263,7 +285,23 @@ public sealed class SketchMode : IViewportTool, IDisposable
         var pixel = PixelAt(new Point(_viewport.Bounds.Width / 2, _viewport.Bounds.Height / 2));
         var anchor = Editor.Annotations(pixel).FirstOrDefault(a => a.Item.Ref == constraintId)?.Anchor;
         var at = anchor is { } a ? ToScreen(a) ?? _pointer : _pointer;
-        OpenValueBox(at, dimension.Value.Text, text => Editor.SetDimension(constraintId, text));
+        var angle = dimension is AngleDimension;
+        var unit = angle ? "deg" : "mm";
+        // Show the unit with the value, and treat a bare number as being in it.
+        var shown = dimension.Value.Text.Trim();
+        if (double.TryParse(shown, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        {
+            shown = $"{shown} {unit}";
+        }
+        OpenValueBox(at, shown, text =>
+        {
+            var value = text.Trim();
+            if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            {
+                value = $"{value} {unit}";
+            }
+            return Editor.SetDimension(constraintId, value);
+        }, angle ? "angle, e.g. 45 or 45 deg" : "length, e.g. 20 (mm), 1 in, wall * 2");
     }
 
     private void Offset()
@@ -286,7 +324,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             PlaceholderText = label ?? "value or expression",
             Background = new SolidColorBrush(Color.FromRgb(24, 26, 30)),
         };
-        ToolTip.SetTip(box, (label is null ? "" : label + "\n") + "Enter applies · Esc closes · use parameters, e.g. wall * 2");
+        ToolTip.SetTip(box, (label is null ? "" : label + "\n") + "Plain numbers are mm (angles: degrees). Enter applies · Esc closes · parameters work, e.g. wall * 2");
         Canvas.SetLeft(box, at.X - 75);
         Canvas.SetTop(box, at.Y - 14);
         box.KeyDown += (_, e) =>
@@ -456,98 +494,111 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     // ---------------------------------------------------------------- toolbar
 
-    private Control BuildToolbar()
+    private Control BuildRibbon()
     {
-        Button Make(string text, string tip, Action action)
+        Button Tool(SketchTool tool, string icon, string label, string tip)
         {
-            var button = new Button { Content = text, FontSize = 12, Padding = new Thickness(7, 3), Margin = new Thickness(1), MinWidth = 0, Focusable = false };
-            ToolTip.SetTip(button, tip);
-            button.Click += (_, _) =>
-            {
-                action();
-                _viewport.Focus();
-            };
-            return button;
-        }
-
-        Button Tool(SketchTool tool, string text, string tip)
-        {
-            var button = Make(text, tip, () => Editor.Tool = tool);
+            var button = Ribbon.Big(icon, label, tip, click: () => Run(() => Editor.Tool = tool));
             _toolButtons[tool] = button;
             return button;
         }
 
-        Button Constraint(ConstraintCommand command, string text, string tip) => Make(text, $"{command}: {tip}", () => Editor.Apply(command));
+        Button SmallTool(SketchTool tool, string icon, string tip)
+        {
+            var button = Ribbon.Small(icon, tip, click: () => Run(() => Editor.Tool = tool));
+            _toolButtons[tool] = button;
+            return button;
+        }
 
-        static Control Gap() => new Border { Width = 10 };
+        Button Act(string icon, string label, string tip, Action action) => Ribbon.Big(icon, label, tip, click: () => Run(action));
 
-        var tools = new WrapPanel
+        Button Constraint(ConstraintCommand command, string icon, string tip)
+        {
+            var button = Ribbon.Small(icon, $"{SketchEditor.Words(command)}: {tip}\nWith a fitting selection it's applied at once; otherwise click the items.",
+                click: () => Run(() => Editor.BeginConstraint(command)));
+            _constraintButtons[command] = button;
+            return button;
+        }
+
+        var finish = Ribbon.Big("finish", "Finish", "Finish the sketch (Ctrl+Enter)", click: () => _finish());
+        return new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Children =
             {
-                Tool(SketchTool.Select, "Select", "Select, box-select (right-to-left: crossing) and drag (Esc); hold still to pick from overlapping items"),
-                (_lassoButton = Make("Lasso", "Drag on empty space draws a lasso instead of a box", () =>
-                {
-                    Editor.Lasso = !Editor.Lasso;
-                    OnEditorChanged();
-                })),
-                Tool(SketchTool.Line, "Line", "Line chain (L); Enter ends"),
-                Tool(SketchTool.Rectangle, "Rect", "Two-point rectangle (R)"),
-                Tool(SketchTool.CenterRectangle, "Center rect", "Center rectangle (Shift+R)"),
-                Tool(SketchTool.Circle, "Circle", "Center-radius circle (C)"),
-                Tool(SketchTool.Arc, "Arc", "Center arc, counter-clockwise (A)"),
-                Tool(SketchTool.ThreePointArc, "3pt arc", "Arc through three points: start, end, a point on it (Shift+A)"),
-                Tool(SketchTool.TangentArc, "Tangent arc", "Arc continuing a line or arc from its end"),
-                Tool(SketchTool.Point, "Point", "Point (P)"),
-                Gap(),
-                Tool(SketchTool.Fillet, "Fillet", "Round the corner of two lines; then type the radius (Shift+F)"),
-                Tool(SketchTool.Trim, "Trim", "Remove the clicked piece between intersections (T)"),
-                Tool(SketchTool.Extend, "Extend", "Extend a line to the next curve (E)"),
-                Make("Offset", "Offset the selected curves (chains stay joined); then type the distance (O)", Offset),
-                Make("Mirror", "Mirror the selection about the selected axis or construction line (M)", () => Editor.Mirror()),
-                (_projectButton = Make("Project", "Project model edges and vertices onto the sketch: click them, Esc ends", () => SetProjecting(!_projecting))),
-                Gap(),
-                Make("Dimension", "Dimension the selection, then type a value or expression (D)", Dimension),
-                Make("Construction", "Toggle construction on selected curves (X)", () => Editor.ToggleConstruction()),
-                Make("Delete", "Delete selection (Del)", () => Editor.DeleteSelection()),
-                Gap(),
-                Constraint(ConstraintCommand.Coincident, "⦿", "two points, or a point and a curve"),
-                Constraint(ConstraintCommand.Horizontal, "H", "lines, or two points"),
-                Constraint(ConstraintCommand.Vertical, "V", "lines, or two points"),
-                Constraint(ConstraintCommand.Parallel, "∥", "two lines"),
-                Constraint(ConstraintCommand.Perpendicular, "⊥", "two lines"),
-                Constraint(ConstraintCommand.Tangent, "T", "a circle/arc and a line or circle/arc"),
-                Constraint(ConstraintCommand.Equal, "=", "lines, or circles/arcs"),
-                Constraint(ConstraintCommand.Concentric, "◎", "two circles/arcs"),
-                Constraint(ConstraintCommand.Midpoint, "M", "a point and a line"),
-                Constraint(ConstraintCommand.Symmetric, "S", "two points and a line or centre point"),
-                Constraint(ConstraintCommand.Fix, "Fix", "points or curves"),
-                Gap(),
-                Make("Finish sketch", "Leave the sketch (Ctrl+Enter)", () => _finish()),
+                Ribbon.SmallGroup("SELECT",
+                    SmallTool(SketchTool.Select, "select", "Select (Esc): click, box-select (drag right-to-left: crossing), drag to move. Tab or holding still picks among overlapping items."),
+                    (_lassoButton = Ribbon.Small("lasso", "Lasso: dragging on empty space draws a lasso instead of a box", click: () => Run(() =>
+                    {
+                        Editor.Lasso = !Editor.Lasso;
+                        OnEditorChanged();
+                    })))),
+                Ribbon.Group("CREATE",
+                    Tool(SketchTool.Line, "line", "Line", "Line chain (L): click points; Enter or Esc ends"),
+                    Tool(SketchTool.Rectangle, "rectangle", "Rectangle", "Two-point rectangle (R)"),
+                    Tool(SketchTool.CenterRectangle, "center-rectangle", "Center", "Center rectangle (Shift+R)"),
+                    Tool(SketchTool.Circle, "circle", "Circle", "Center-radius circle (C)"),
+                    Tool(SketchTool.Arc, "arc", "Arc", "Center arc, counter-clockwise (A)"),
+                    Tool(SketchTool.ThreePointArc, "three-point-arc", "3-pt arc", "Arc through three points: start, end, a point on it (Shift+A)"),
+                    Tool(SketchTool.TangentArc, "tangent-arc", "Tangent", "Tangent arc continuing a line or arc from its end"),
+                    Tool(SketchTool.Point, "point", "Point", "Point (P), e.g. for hole centres")),
+                Ribbon.Group("MODIFY",
+                    Tool(SketchTool.Fillet, "sketch-fillet", "Fillet", "Round the corner of two lines, then type the radius (Shift+F)"),
+                    Tool(SketchTool.Trim, "trim", "Trim", "Remove the clicked piece between intersections (T)"),
+                    Tool(SketchTool.Extend, "extend", "Extend", "Extend a line to the next curve (E)"),
+                    Act("offset", "Offset", "Offset the selected curves (chains stay joined), then type the distance (O)", Offset),
+                    Act("sketch-mirror", "Mirror", "Mirror the selection about the selected axis or construction line (M)", () => Editor.Mirror()),
+                    (_projectButton = Act("project", "Project", "Project model edges and vertices onto the sketch: click them, Esc ends", () => SetProjecting(!_projecting)))),
+                Ribbon.SmallGroup("CONSTRAINTS",
+                    Constraint(ConstraintCommand.Coincident, "coincident", "two points, or a point and a curve"),
+                    Constraint(ConstraintCommand.Horizontal, "horizontal", "lines, or two points"),
+                    Constraint(ConstraintCommand.Vertical, "vertical", "lines, or two points"),
+                    Constraint(ConstraintCommand.Parallel, "parallel", "two lines"),
+                    Constraint(ConstraintCommand.Perpendicular, "perpendicular", "two lines"),
+                    Constraint(ConstraintCommand.Tangent, "tangent", "a circle/arc and a line or circle/arc"),
+                    Constraint(ConstraintCommand.Equal, "equal", "lines, or circles/arcs"),
+                    Constraint(ConstraintCommand.Concentric, "concentric", "two circles/arcs"),
+                    Constraint(ConstraintCommand.Midpoint, "midpoint", "a point and a line"),
+                    Constraint(ConstraintCommand.Symmetric, "symmetric", "two points and a line or centre point"),
+                    Constraint(ConstraintCommand.Fix, "fix", "points or curves")),
+                Ribbon.Group("DIMENSION",
+                    Tool(SketchTool.Dimension, "dimension", "Dimension", "Dimension (D): click a line, circle or arc (or two items), then click where the label goes, and type the value. Drag labels to move them; double-click to edit")),
+                Ribbon.Group("EDIT",
+                    Act("construction", "Constr.", "Toggle construction on the selected curves (X)", () => Editor.ToggleConstruction()),
+                    Act("delete", "Delete", "Delete the selection (Del)", () => Editor.DeleteSelection())),
+                Ribbon.Group("FINISH", finish),
             },
         };
-        return new Border
+    }
+
+    private void Run(Action action)
+    {
+        if (_projecting)
         {
-            Background = new SolidColorBrush(Color.FromArgb(225, 30, 32, 36)),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(4),
-            Margin = new Thickness(8),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            Child = new StackPanel { Children = { tools, _status } },
-        };
+            SetProjecting(false);
+        }
+        action();
+        _viewport.Focus();
     }
 
     private void OnEditorChanged()
     {
-        var active = new SolidColorBrush(Color.FromRgb(46, 104, 170));
         foreach (var (tool, button) in _toolButtons)
         {
-            button.Background = tool == Editor.Tool && !_projecting ? active : null;
+            Ribbon.SetActive(button, tool == Editor.Tool && !_projecting);
         }
-        _lassoButton?.Background = Editor.Lasso ? active : null;
-        _projectButton?.Background = _projecting ? active : null;
+        foreach (var (command, button) in _constraintButtons)
+        {
+            Ribbon.SetActive(button, Editor.Tool == SketchTool.Constrain && Editor.ActiveConstraint == command);
+        }
+        if (_lassoButton is not null)
+        {
+            Ribbon.SetActive(_lassoButton, Editor.Lasso);
+        }
+        if (_projectButton is not null)
+        {
+            Ribbon.SetActive(_projectButton, _projecting);
+        }
         var solution = Editor.Solution;
         var state = solution.Conflicting.Count > 0 ? $"over-constrained ({string.Join(", ", solution.Conflicting)})"
             : solution.DegreesOfFreedom switch
@@ -711,6 +762,10 @@ public sealed class SketchOverlay : Control
         {
             DrawAnnotation(context, mode, annotation, hovered == annotation.Item, selection.Contains(annotation.Item));
         }
+        if (editor.DimensionPreview is { } pending)
+        {
+            DrawAnnotation(context, mode, pending, hovered: true, selected: false);
+        }
 
         if (editor.Snap is { } snap && P(snap.Position) is { } snapAt)
         {
@@ -760,15 +815,43 @@ public sealed class SketchOverlay : Control
     private void DrawAnnotation(DrawingContext context, SketchMode mode, Annotation annotation, bool hovered, bool selected)
     {
         var brush = selected ? SelectedBrush : hovered ? HoverBrush : DimensionBrush;
+        var thin = new Pen(brush, 0.8);
+        foreach (var (p, q) in annotation.Extensions)
+        {
+            DrawSegment(context, mode.ToScreen(p), mode.ToScreen(q), thin);
+        }
+        if (annotation.Arc is { } arc)
+        {
+            var n = Math.Max(8, (int)(arc.Sweep * 24));
+            var points = Enumerable.Range(0, n + 1)
+                .Select(i => arc.Start + arc.Sweep * i / n)
+                .Select(t => mode.ToScreen(new Vec2(arc.Center.X + arc.Radius * Math.Cos(t), arc.Center.Y + arc.Radius * Math.Sin(t))))
+                .ToList();
+            for (var i = 1; i < points.Count; i++)
+            {
+                DrawSegment(context, points[i - 1], points[i], new Pen(brush, 1));
+            }
+        }
         if (annotation.IsDimension && annotation.From is { } from && annotation.To is { } to)
         {
             var (a, b) = (mode.ToScreen(from), mode.ToScreen(to));
             DrawSegment(context, a, b, new Pen(brush, 1));
-            foreach (var end in new[] { a, b })
+            if (a is { } pa && b is { } pb && (pb - pa) is var d && Math.Sqrt(d.X * d.X + d.Y * d.Y) is var length && length > 1)
             {
-                if (end is { } e)
+                // Arrowheads pointing at the measured ends.
+                var u = new Point(d.X / length, d.Y / length);
+                var w = new Point(-u.Y, u.X);
+                foreach (var (tip, sign) in new[] { (pa, 1.0), (pb, -1.0) })
                 {
-                    context.DrawEllipse(brush, null, e, 2, 2);
+                    var geometry = new StreamGeometry();
+                    using (var g = geometry.Open())
+                    {
+                        g.BeginFigure(tip, true);
+                        g.LineTo(tip + new Point((u.X * 7 + w.X * 2.5) * sign, (u.Y * 7 + w.Y * 2.5) * sign) * 1);
+                        g.LineTo(tip + new Point((u.X * 7 - w.X * 2.5) * sign, (u.Y * 7 - w.Y * 2.5) * sign));
+                        g.EndFigure(true);
+                    }
+                    context.DrawGeometry(brush, null, geometry);
                 }
             }
         }

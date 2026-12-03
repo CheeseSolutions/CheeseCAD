@@ -41,8 +41,9 @@ public interface IViewportTool
 
 /// <summary>
 /// 3D viewport hosting the <see cref="SceneRenderer"/>.
-/// Mouse (Fusion-like): left click selects (Ctrl/Shift toggles), middle-drag pans,
-/// Shift+middle-drag or right-drag orbits, wheel zooms at the cursor, double-middle-click fits.
+/// Mouse: left click selects (Ctrl/Shift toggles), middle-drag orbits, right-drag or
+/// Shift+middle-drag pans (or Fusion's layout, see <see cref="MiddleOrbits"/>), wheel zooms
+/// at the cursor, double-middle-click fits, right click (without dragging) opens a menu.
 /// </summary>
 public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 {
@@ -198,6 +199,14 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     }
 
     public PickFilter Filter { get; set; } = PickFilter.All;
+
+    /// <summary>True: middle-drag orbits and right-drag pans. False (Fusion): middle-drag pans, Shift+middle and right-drag orbit.</summary>
+    public bool MiddleOrbits { get; set; } = true;
+
+    /// <summary>A right click without dragging, at a viewport position.</summary>
+    public event Action<Point>? ContextClick;
+
+    private bool _rightDown;
 
     /// <summary>Raised once GL is up, with a description of the GL implementation.</summary>
     public event Action<string>? GlReady;
@@ -452,10 +461,15 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
             e.Handled = true;
             return;
         }
-        _drag = props.IsMiddleButtonPressed
-            ? (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragMode.Orbit : DragMode.Pan)
-            : props.IsRightButtonPressed ? DragMode.Orbit
-            : DragMode.None;
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        _drag = MiddleOrbits
+            ? props.IsMiddleButtonPressed ? (shift ? DragMode.Pan : DragMode.Orbit)
+              : props.IsRightButtonPressed ? DragMode.Pan
+              : DragMode.None
+            : props.IsMiddleButtonPressed ? (shift ? DragMode.Orbit : DragMode.Pan)
+              : props.IsRightButtonPressed ? DragMode.Orbit
+              : DragMode.None;
+        _rightDown = props.IsRightButtonPressed;
         _leftDown = props.IsLeftButtonPressed;
         if (_leftDown && _tool is not null)
         {
@@ -505,6 +519,15 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         var position = e.GetPosition(this);
+        if (_rightDown && e.InitialPressMouseButton == MouseButton.Right)
+        {
+            _rightDown = false;
+            var travel = position - _pressPosition;
+            if (Math.Abs(travel.X) + Math.Abs(travel.Y) < 5)
+            {
+                ContextClick?.Invoke(position);
+            }
+        }
         if (_leftDown && _tool is not null && e.InitialPressMouseButton == MouseButton.Left)
         {
             _leftDown = false;

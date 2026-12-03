@@ -107,7 +107,7 @@ public sealed class Regenerator
     private static string CacheKey(string previous, Feature feature, ParameterValues parameters)
     {
         var text = new StringBuilder(previous).Append('\n');
-        text.Append(JsonSerializer.Serialize(feature, DocumentJson.Options)).Append('\n');
+        text.Append(feature.CacheJson()).Append('\n');
         text.Append(feature.CacheContext).Append('\n');
         foreach (var name in FeatureRegistry.Dependencies(feature).Order(StringComparer.Ordinal))
         {

@@ -70,6 +70,7 @@ internal static class Shaders
         uniform vec3 uColor;
         uniform int uPickMode;
         uniform uint uPickBase;
+        {{(lit ? "uniform float uAlpha;" : "")}}
         void main() {
             if (uPickMode != 0) {
                 uint v = uPickBase | (vId & 0xFFFFFu);
@@ -81,7 +82,7 @@ internal static class Shaders
             // Headlight plus a soft fill from the upper left, in view space.
             float key = abs(n.z);
             float fill = max(dot(n, normalize(vec3(-0.5, 0.7, 0.4))), 0.0);
-            fragColor = vec4(uColor * (0.30 + 0.55 * key + 0.20 * fill), 1.0);
+            fragColor = vec4(uColor * (0.30 + 0.55 * key + 0.20 * fill), uAlpha);
             """ : """
             // Coverage of a uWidth-wide line at this distance from its centre.
             float alpha = clamp(uWidth * 0.5 + 0.5 - abs(vAcross), 0.0, 1.0);

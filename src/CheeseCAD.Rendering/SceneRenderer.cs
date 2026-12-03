@@ -28,7 +28,9 @@ public enum PickFilter
 }
 
 /// <summary>A body to draw.</summary>
-public sealed record SceneBody(BodyGeometry Geometry, Vector3 Color, bool Visible = true);
+/// <param name="Opacity">Below 1 the body is drawn see-through (a "ghost", e.g. a feature preview).</param>
+/// <param name="Pickable">False: clicks go through the body.</param>
+public sealed record SceneBody(BodyGeometry Geometry, Vector3 Color, bool Visible = true, float Opacity = 1, bool Pickable = true);
 
 /// <summary>What to emphasise in a frame.</summary>
 public sealed record Highlights(PickId? Hover, IReadOnlyCollection<PickId> Selected)
@@ -110,6 +112,8 @@ public sealed class SceneRenderer : IDisposable
             var gpu = keep.Remove(body.Geometry, out var existing) ? existing : new GpuBody(_gl, body.Geometry);
             gpu.Color = body.Color;
             gpu.Visible = body.Visible;
+            gpu.Opacity = body.Opacity;
+            gpu.Pickable = body.Pickable;
             next.Add(gpu);
         }
         foreach (var unused in keep.Values)
@@ -155,7 +159,7 @@ public sealed class SceneRenderer : IDisposable
         _gl.Enable(EnableCap.PolygonOffsetFill);
         _gl.PolygonOffset(1, 1);
         _gl.DepthFunc(DepthFunction.Less);
-        foreach (var (body, i) in Visible())
+        foreach (var (body, i) in Visible().Where(b => !b.Body.IsGhost))
         {
             DrawFaces(frame, body, 0, body.Geometry.Indices.Length, body.Color);
         }
@@ -173,17 +177,42 @@ public sealed class SceneRenderer : IDisposable
 
         // Edges and silhouettes.
         var eye = camera.Orthographic ? camera.Backward : camera.Eye;
-        foreach (var (body, _) in Visible())
+        void Edges(GpuBody body, Vector3 color)
         {
             var g = body.Geometry;
-            DrawSegments(frame, body.Segments, body.SegmentIds, 0, g.SegmentEdges.Length, 1.4f, EdgeColor);
+            DrawSegments(frame, body.Segments, body.SegmentIds, 0, g.SegmentEdges.Length, 1.4f, color);
             _silhouetteScratch.Clear();
             var count = g.Silhouette(eye, camera.Orthographic, _silhouetteScratch);
             if (count > 0)
             {
                 Upload(_silhouetteBuffer, _silhouetteScratch, BufferUsageARB.StreamDraw);
-                DrawSegments(frame, _silhouetteBuffer, null, 0, count, 1.4f, EdgeColor);
+                DrawSegments(frame, _silhouetteBuffer, null, 0, count, 1.4f, color);
             }
+        }
+        foreach (var (body, _) in Visible().Where(b => !b.Body.IsGhost))
+        {
+            Edges(body, EdgeColor);
+        }
+
+        // See-through bodies last: blended over everything opaque, without hiding what's behind.
+        var ghosts = Visible().Where(b => b.Body.IsGhost).ToList();
+        if (ghosts.Count > 0)
+        {
+            _gl.Enable(EnableCap.Blend);
+            _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            _gl.DepthMask(false);
+            _gl.Enable(EnableCap.CullFace);
+            foreach (var (body, _) in ghosts)
+            {
+                DrawFaces(frame, body, 0, body.Geometry.Indices.Length, body.Color, alpha: body.Opacity);
+            }
+            _gl.Disable(EnableCap.CullFace);
+            foreach (var (body, _) in ghosts)
+            {
+                Edges(body, Vector3.Lerp(Background, body.Color, 0.8f));
+            }
+            _gl.DepthMask(true);
+            _gl.Disable(EnableCap.Blend);
         }
 
         // Highlighted edges and vertices on top.
@@ -273,13 +302,13 @@ public sealed class SceneRenderer : IDisposable
         _gl.Enable(EnableCap.PolygonOffsetFill);
         _gl.PolygonOffset(1, 1);
         _gl.ColorMask(filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces));
-        foreach (var (body, i) in Visible())
+        foreach (var (body, i) in Visible().Where(b => b.Body.Pickable))
         {
             DrawFaces(frame, body, 0, body.Geometry.Indices.Length, default, Pack(PickKind.Face, i));
         }
         _gl.ColorMask(true, true, true, true);
         _gl.Disable(EnableCap.PolygonOffsetFill);
-        foreach (var (body, i) in Visible())
+        foreach (var (body, i) in Visible().Where(b => b.Body.Pickable))
         {
             if (filter.HasFlag(PickFilter.Edges))
             {
@@ -384,7 +413,7 @@ public sealed class SceneRenderer : IDisposable
         public Matrix4x4 ViewProjection => Camera.View * Camera.Projection(Width / (float)Height);
     }
 
-    private unsafe void DrawFaces(Frame frame, GpuBody body, int first, int count, Vector3 color, uint? pick = null)
+    private unsafe void DrawFaces(Frame frame, GpuBody body, int first, int count, Vector3 color, uint? pick = null, float alpha = 1)
     {
         if (count == 0)
         {
@@ -394,6 +423,7 @@ public sealed class SceneRenderer : IDisposable
         _surface.Matrix("uViewProjection", frame.ViewProjection);
         _surface.Matrix("uView", frame.View);
         _surface.Vector("uColor", color);
+        _surface.Float("uAlpha", alpha);
         _surface.Pick(pick);
         _gl.BindVertexArray(body.TriangleVao);
         _gl.DrawElements(PrimitiveType.Triangles, (uint)count, DrawElementsType.UnsignedInt, (void*)(first * sizeof(uint)));
@@ -566,6 +596,9 @@ public sealed class SceneRenderer : IDisposable
         public uint PointIds { get; }
         public Vector3 Color { get; set; }
         public bool Visible { get; set; } = true;
+        public float Opacity { get; set; } = 1;
+        public bool Pickable { get; set; } = true;
+        public bool IsGhost => Opacity < 1;
 
         private unsafe uint Buffer<T>(BufferTargetARB target, T[] data) where T : unmanaged
         {

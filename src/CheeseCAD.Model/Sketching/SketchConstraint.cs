@@ -40,7 +40,13 @@ public abstract record SketchConstraint
 public abstract record SketchDimension : SketchConstraint
 {
     public required Expr Value { get; init; }
+
+    /// <summary>Where the user put the label: an offset (sketch mm) from the dimension's base point. Null: automatic.</summary>
+    public LabelPosition? Label { get; init; }
 }
+
+/// <summary>A dimension label's offset from the dimension's base point (midpoint, centre or vertex).</summary>
+public sealed record LabelPosition(double X, double Y);
 
 /// <summary>Two points at the same place.</summary>
 public sealed record CoincidentConstraint : SketchConstraint

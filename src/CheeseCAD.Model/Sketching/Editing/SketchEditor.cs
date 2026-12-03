@@ -33,6 +33,10 @@ public enum SketchTool
     Fillet,
     Trim,
     Extend,
+    /// <summary>Click the items to dimension, then click where the label goes.</summary>
+    Dimension,
+    /// <summary>Click the items for <see cref="SketchEditor.ActiveConstraint"/>; it's added as soon as they fit.</summary>
+    Constrain,
 }
 
 public enum ConstraintCommand
@@ -54,7 +58,14 @@ public enum ConstraintCommand
 /// A constraint glyph or dimension to draw. Dimensions have a measuring line from
 /// <see cref="From"/> to <see cref="To"/>.
 /// </summary>
-public sealed record Annotation(SketchItem Item, Vec2 Anchor, string Text, bool IsDimension, Vec2? From = null, Vec2? To = null);
+public sealed record Annotation(SketchItem Item, Vec2 Anchor, string Text, bool IsDimension, Vec2? From = null, Vec2? To = null)
+{
+    /// <summary>Thin lines: extension lines from the measured geometry, leaders to a moved label.</summary>
+    public IReadOnlyList<(Vec2 A, Vec2 B)> Extensions { get; init; } = [];
+
+    /// <summary>For angles: the arc the angle is measured along (start and sweep in radians).</summary>
+    public (Vec2 Center, double Radius, double Start, double Sweep)? Arc { get; init; }
+}
 
 /// <summary>Where the cursor snapped while drawing, and what will be inferred from it.</summary>
 public sealed record SnapResult(Vec2 Position, string? PointRef = null, string? CurveRef = null, bool Horizontal = false, bool Vertical = false);
@@ -86,6 +97,8 @@ public sealed partial class SketchEditor
     private Vec2 _pointer;
     private double _pixel = 0.1;
     private SketchTool _tool;
+    private (string Id, Vec2 Start, Vec2 Offset)? _labelDrag;
+    private readonly Dictionary<string, Vec2> _labelOverride = new(StringComparer.Ordinal);
     private string? _chainEnd;
     private string? _chainFirst;
 
@@ -143,7 +156,15 @@ public sealed partial class SketchEditor
         get => _tool;
         set
         {
+            if (_tool is SketchTool.Dimension or SketchTool.Constrain && value != _tool)
+            {
+                _selection.Clear();
+            }
             _tool = value;
+            if (value != SketchTool.Constrain)
+            {
+                ActiveConstraint = null;
+            }
             ResetTool();
             Message = Hint;
             Changed?.Invoke();
@@ -174,6 +195,13 @@ public sealed partial class SketchEditor
         SketchTool.Fillet => "Fillet: click a corner where two lines meet.",
         SketchTool.Trim => "Trim: click the piece of a curve to remove (between intersections).",
         SketchTool.Extend => "Extend: click a line near the end to extend to the next curve.",
+        SketchTool.Dimension when DimensionPreview is not null => "Dimension: click where the label goes (or click another item to change what's measured). Esc ends.",
+        SketchTool.Dimension => _selection.Count == 0
+            ? "Dimension: click a line, circle or arc, or two points, a point and a line, or two lines. Esc ends."
+            : "Dimension: click the next item. Esc ends.",
+        SketchTool.Constrain when ActiveConstraint is { } c => _selection.Count == 0
+            ? $"{Words(c)}: click {Expectation(c)}. Esc ends."
+            : $"{Words(c)}: {_selection.Count} picked — click the rest ({Expectation(c)}). Esc ends.",
         _ when Lasso => "Select (lasso): click; drag on empty space to lasso; Tab cycles overlapping items.",
         _ => "Select: click or box-select; drag to move; Tab cycles overlapping items.",
     };
@@ -203,6 +231,15 @@ public sealed partial class SketchEditor
     {
         _pointer = p;
         _pixel = pixel;
+        if (_labelDrag is { } label)
+        {
+            if (_labelOverride.ContainsKey(label.Id) || (p - label.Start).Length > 3 * pixel)
+            {
+                _labelOverride[label.Id] = label.Offset + (p - label.Start);
+                Changed?.Invoke();
+            }
+            return;
+        }
         if (_drag is { } drag)
         {
             if (_dragSolution is null && (p - drag.Start).Length < 3 * pixel)
@@ -245,7 +282,7 @@ public sealed partial class SketchEditor
                 _ => FilletPlan(p, null) is { } fillet ? [fillet.Arc] : [],
             };
         }
-        else if (_tool != SketchTool.Select)
+        else if (_tool is not (SketchTool.Select or SketchTool.Dimension or SketchTool.Constrain))
         {
             Snap = SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null);
             Preview = BuildPreview(Snap.Position);
@@ -267,6 +304,12 @@ public sealed partial class SketchEditor
             case SketchTool.Fillet:
                 Fillet(p);
                 return;
+            case SketchTool.Dimension:
+                DimensionClick(p);
+                return;
+            case SketchTool.Constrain:
+                ConstrainClick();
+                return;
             case not SketchTool.Select:
                 Click(Snap ?? new SnapResult(p));
                 return;
@@ -274,6 +317,14 @@ public sealed partial class SketchEditor
         if (Hovered is { Kind: SketchItemKind.Point or SketchItemKind.Curve } item && item.Ref is not ("origin" or "x-axis" or "y-axis"))
         {
             _drag = (p, item, DragOrigins(item));
+        }
+        else if (Hovered is { Kind: SketchItemKind.Constraint } dimensionItem
+                 && Feature.Constraints.FirstOrDefault(c => c.Id == dimensionItem.Ref) is SketchDimension dimension
+                 && LabelOffset(dimension) is { } offset)
+        {
+            // Dimension labels can be dragged anywhere.
+            _labelDrag = (dimension.Id, p, offset);
+            _clickItem = dimensionItem;
         }
         else if (Hovered is { } fixedItem)
         {
@@ -294,6 +345,20 @@ public sealed partial class SketchEditor
     {
         _pointer = p;
         _pixel = pixel;
+        if (_labelDrag is { } label)
+        {
+            _labelDrag = null;
+            _clickItem = null;
+            if (_labelOverride.Remove(label.Id, out var offset))
+            {
+                MoveLabel(label.Id, offset);
+            }
+            else
+            {
+                SelectClicked(new SketchItem(SketchItemKind.Constraint, label.Id), additive);
+            }
+            return;
+        }
         if (_drag is { } drag)
         {
             _drag = null;
@@ -363,6 +428,13 @@ public sealed partial class SketchEditor
         _lassoPath = null;
         _boxStart = null;
         _clickItem = null;
+        if (_labelDrag is { } label)
+        {
+            _labelDrag = null;
+            _labelOverride.Remove(label.Id);
+            Changed?.Invoke();
+            return;
+        }
         if (_drag is not null)
         {
             _drag = null;
@@ -370,19 +442,13 @@ public sealed partial class SketchEditor
             Refresh();
             return;
         }
-        if (_clicks.Count > 0)
+        if (_tool != SketchTool.Select)
         {
-            ResetTool();
+            // One Esc ends the tool (and whatever it was in the middle of): back to selecting.
+            Tool = SketchTool.Select;
+            return;
         }
-        else if (_tool != SketchTool.Select)
-        {
-            _tool = SketchTool.Select;
-            ResetTool();
-        }
-        else
-        {
-            _selection.Clear();
-        }
+        _selection.Clear();
         Message = Hint;
         Changed?.Invoke();
     }
@@ -488,10 +554,12 @@ public sealed partial class SketchEditor
         }
         foreach (var annotation in Annotations(_pixel))
         {
-            var d = (annotation.Anchor - p).Length;
-            if (d <= tolerance * 1.5)
+            // Labels are hit anywhere on their text (roughly 6.5 px per character at 12 px).
+            var offset = annotation.Anchor - p;
+            var halfWidth = Math.Max(tolerance * 1.5, (annotation.Text.Length * 3.4 + 4) * _pixel);
+            if (Math.Abs(offset.X) <= halfWidth && Math.Abs(offset.Y) <= Math.Max(tolerance, 9 * _pixel))
             {
-                hits.Add((1, d, annotation.Item));
+                hits.Add((1, offset.Length, annotation.Item));
             }
         }
         foreach (var (id, curve) in Solution.Curves)
@@ -878,6 +946,93 @@ public sealed partial class SketchEditor
     /// <summary>Applies a constraint to the selected items. Returns false (with <see cref="Message"/>) if they don't fit.</summary>
     public bool Apply(ConstraintCommand command)
     {
+        var made = Plan(command);
+        if (made.Count == 0)
+        {
+            Message = $"{Words(command)}: select {Expectation(command)}.";
+            Changed?.Invoke();
+            return false;
+        }
+        return Change(Words(command), (f, _, constraints) => constraints.AddRange(made.Select(m => m(f))));
+    }
+
+    /// <summary>
+    /// The constraint button: applies to the selection when it fits, otherwise starts the
+    /// constraint tool, which adds the constraint as soon as the clicked items fit.
+    /// </summary>
+    public void BeginConstraint(ConstraintCommand command)
+    {
+        if (_selection.Count > 0 && Plan(command).Count > 0)
+        {
+            if (Apply(command))
+            {
+                _selection.Clear();
+                Changed?.Invoke();
+            }
+            return;
+        }
+        Tool = SketchTool.Constrain;
+        ActiveConstraint = command;
+        // A selection that can't be part of this constraint is dropped.
+        if (_selection.Any(i => i.Kind == SketchItemKind.Constraint) || _selection.Count >= MaxItems(command))
+        {
+            _selection.Clear();
+        }
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The constraint the <see cref="SketchTool.Constrain"/> tool adds.</summary>
+    public ConstraintCommand? ActiveConstraint { get; private set; }
+
+    private SketchItem? ClickedItem() => _candidates
+        .Where(c => c.Kind != SketchItemKind.Constraint)
+        .Select(c => (SketchItem?)c)
+        .FirstOrDefault(c => c == Hovered) ?? _candidates.Where(c => c.Kind != SketchItemKind.Constraint).Select(c => (SketchItem?)c).FirstOrDefault();
+
+    private void ConstrainClick()
+    {
+        if (ActiveConstraint is not { } command || ClickedItem() is not { } item)
+        {
+            return;
+        }
+        if (!_selection.Remove(item))
+        {
+            _selection.Add(item);
+        }
+        if (Plan(command).Count == 0 && _selection.Count >= MaxItems(command))
+        {
+            // Can't become a valid set any more: start over from this item.
+            _selection.Clear();
+            _selection.Add(item);
+        }
+        if (Plan(command).Count > 0)
+        {
+            var ok = Apply(command);
+            _selection.Clear();
+            if (ok)
+            {
+                Message = $"{Words(command)} added. Click the next items, or Esc.";
+            }
+            Changed?.Invoke();
+            return;
+        }
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    private static int MaxItems(ConstraintCommand command) => command switch
+    {
+        ConstraintCommand.Fix => 1,
+        ConstraintCommand.Symmetric => 3,
+        _ => 2,
+    };
+
+    /// <summary>A command's name as words ("Perpendicular", "Midpoint").</summary>
+    public static string Words(ConstraintCommand command) => command.ToString();
+
+    private List<Func<SketchFeature, SketchConstraint>> Plan(ConstraintCommand command)
+    {
         var points = Selected(SketchItemKind.Point).Select(s => s.Ref).ToList();
         var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
         var lines = curves.Where(IsLine).ToList();
@@ -939,17 +1094,10 @@ public sealed partial class SketchEditor
                 }
                 break;
         }
-
-        if (made.Count == 0)
-        {
-            Message = $"{command}: select {Expectation(command)}.";
-            Changed?.Invoke();
-            return false;
-        }
-        return Change(command.ToString(), (f, _, constraints) => constraints.AddRange(made.Select(m => m(f))));
+        return made;
     }
 
-    private static string Expectation(ConstraintCommand command) => command switch
+    public static string Expectation(ConstraintCommand command) => command switch
     {
         ConstraintCommand.Coincident => "two points, or a point and a curve",
         ConstraintCommand.Horizontal or ConstraintCommand.Vertical => "lines, or two points",
@@ -969,8 +1117,42 @@ public sealed partial class SketchEditor
     /// </summary>
     public string? AddDimension()
     {
+        if (DimensionFor() is not { } make)
+        {
+            Message = "Dimension: select a line, circle or arc, two points, a point and a line, or two lines.";
+            Changed?.Invoke();
+            return null;
+        }
+        return CreateDimension(make);
+    }
+
+    private string? CreateDimension(Func<SketchFeature, SketchDimension> make)
+    {
+        string? id = null;
+        var ok = Change("Dimension", (f, _, constraints) =>
+        {
+            var dimension = make(f);
+            id = dimension.Id;
+            constraints.Add(dimension);
+        });
+        if (ok)
+        {
+            _selection.Clear();
+            _selection.Add(new SketchItem(SketchItemKind.Constraint, id!));
+            Changed?.Invoke();
+        }
+        return ok ? id : null;
+    }
+
+    /// <summary>The dimension the selected items make (with their current measurement), or null.</summary>
+    private Func<SketchFeature, SketchDimension>? DimensionFor()
+    {
         var points = Selected(SketchItemKind.Point).Select(s => s.Ref).ToList();
         var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
+        if (_selection.Any(s => s.Kind == SketchItemKind.Constraint))
+        {
+            return null;
+        }
         Func<SketchFeature, SketchDimension>? make = null;
         if (points.Count == 0 && curves.Count == 1 && CurveOf(curves[0]) is { } curve)
         {
@@ -993,28 +1175,81 @@ public sealed partial class SketchEditor
         else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve l1 && CurveOf(curves[1]) is LineCurve l2)
         {
             var angle = Math.Abs(Math.IEEERemainder(Math.Atan2(l2.End.Y - l2.Start.Y, l2.End.X - l2.Start.X) - Math.Atan2(l1.End.Y - l1.Start.Y, l1.End.X - l1.Start.X), 2 * Math.PI));
-            make = f => new AngleDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = $"{Number(angle * 180 / Math.PI).Text} deg" };
+            make = f => new AngleDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = $"{Plain(angle * 180 / Math.PI)} deg" };
         }
-        if (make is null)
+        return make;
+    }
+
+    /// <summary>The dimension the Dimension tool would place, its label following the cursor.</summary>
+    public Annotation? DimensionPreview
+    {
+        get
         {
-            Message = "Dimension: select a line, circle or arc, two points, a point and a line, or two lines.";
+            if (_tool != SketchTool.Dimension || DimensionFor() is not { } make)
+            {
+                return null;
+            }
+            var dimension = make(new SketchFeature { NextConstraintNumber = 0 });
+            var at = LabelBase(dimension) is { } b ? _pointer - b : (Vec2?)null;
+            return Dimension(dimension, new SketchItem(SketchItemKind.Constraint, "preview"), _pixel, TryParameters(), at);
+        }
+    }
+
+    private void DimensionClick(Vec2 p)
+    {
+        if (ClickedItem() is { } item)
+        {
+            if (!_selection.Remove(item))
+            {
+                _selection.Add(item);
+            }
+            if (DimensionFor() is null && _selection.Count >= 2)
+            {
+                // That combination can't be dimensioned: start over from this item.
+                _selection.Clear();
+                _selection.Add(item);
+            }
+            Message = Hint;
+            Changed?.Invoke();
+            return;
+        }
+        PlaceDimension(p);
+    }
+
+    /// <summary>Dimension tool: creates the pending dimension with its label at <paramref name="p"/> (or automatic when null).</summary>
+    public string? PlaceDimension(Vec2? p)
+    {
+        if (DimensionFor() is not { } make)
+        {
+            Message = Hint;
             Changed?.Invoke();
             return null;
         }
-        string? id = null;
-        var ok = Change("Dimension", (f, _, constraints) =>
-        {
-            var dimension = make(f);
-            id = dimension.Id;
-            constraints.Add(dimension);
-        });
-        if (ok)
+        var probe = make(new SketchFeature { NextConstraintNumber = 0 });
+        var label = p is { } at && LabelBase(probe) is { } b ? new LabelPosition(at.X - b.X, at.Y - b.Y) : null;
+        var id = CreateDimension(f => make(f) with { Label = label });
+        if (id is not null)
         {
             _selection.Clear();
-            _selection.Add(new SketchItem(SketchItemKind.Constraint, id!));
-            Changed?.Invoke();
+            Message = Hint;
+            EditDimensionRequested?.Invoke(id);
         }
-        return ok ? id : null;
+        return id;
+    }
+
+    /// <summary>Moves a dimension's label (presentation only: nothing is re-solved or rebuilt).</summary>
+    public void MoveLabel(string constraintId, Vec2 offset)
+    {
+        _commit("Move dimension label", () =>
+        {
+            var f = Feature;
+            var i = f.Constraints.FindIndex(c => c.Id == constraintId);
+            if (i >= 0 && f.Constraints[i] is SketchDimension d)
+            {
+                f.Constraints[i] = d with { Label = new LabelPosition(Math.Round(offset.X, 3), Math.Round(offset.Y, 3)) };
+            }
+        });
+        Refresh();
     }
 
     /// <summary>Changes a dimension's value (a number or an expression over parameters).</summary>
@@ -1124,7 +1359,9 @@ public sealed partial class SketchEditor
     // ---------------------------------------------------------------- committing
 
     // New dimensions take the current size, rounded the way it would be typed.
-    private static Expr Number(double value) => new(Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture));
+    private static Expr Number(double value) => new($"{Plain(value)} mm");
+
+    private static string Plain(double value) => Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Builds a change on copies of the entity and constraint lists, solves the result and
@@ -1335,12 +1572,68 @@ public sealed partial class SketchEditor
         return position + outward * (14 * pixel) + along * (14 * pixel * n);
     }
 
-    private Annotation? Dimension(SketchDimension dimension, SketchItem item, double pixel, ParameterValues? values)
+    /// <summary>The label's offset from its base point as drawn now (stored, being dragged, or automatic).</summary>
+    private Vec2? LabelOffset(SketchDimension dimension)
+    {
+        if (_labelOverride.TryGetValue(dimension.Id, out var dragged))
+        {
+            return dragged;
+        }
+        return LabelBase(dimension) is { } b && Annotations(_pixel).FirstOrDefault(a => a.Item.Ref == dimension.Id) is { } a ? a.Anchor - b : null;
+    }
+
+    /// <summary>The point a dimension's label offset is measured from: the measured span's middle, a centre, or the lines' vertex.</summary>
+    private Vec2? LabelBase(SketchDimension dimension)
+    {
+        switch (dimension)
+        {
+            case DistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
+                return (a + b) * 0.5;
+            case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
+                return (a + ClosestOnLine(line.Start, line.End, a)) * 0.5;
+            case HorizontalDistanceDimension or VerticalDistanceDimension when Pair(dimension) is var (a, b):
+                return (a + b) * 0.5;
+            case RadiusDimension r when CurveOf(r.Curve) is { } c && Center(c) is { } center:
+                return center;
+            case DiameterDimension r when CurveOf(r.Curve) is { } c && Center(c) is { } center:
+                return center;
+            case AngleDimension a when CurveOf(a.A) is LineCurve l1 && CurveOf(a.B) is LineCurve l2:
+                return Intersection(l1, l2) ?? ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
+            default:
+                return null;
+        }
+    }
+
+    private (Vec2, Vec2)? Pair(SketchDimension dimension) => dimension switch
+    {
+        HorizontalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b) => (a, b),
+        VerticalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b) => (a, b),
+        _ => null,
+    };
+
+    private static Vec2? Intersection(LineCurve l1, LineCurve l2)
+    {
+        var (d1, d2) = (l1.End - l1.Start, l2.End - l2.Start);
+        var cross = d1.X * d2.Y - d1.Y * d2.X;
+        if (Math.Abs(cross) < 1e-12 * Math.Max(1, d1.Length * d2.Length))
+        {
+            return null;
+        }
+        var t = ((l2.Start.X - l1.Start.X) * d2.Y - (l2.Start.Y - l1.Start.Y) * d2.X) / cross;
+        return l1.Start + d1 * t;
+    }
+
+    private Annotation? Dimension(SketchDimension dimension, SketchItem item, double pixel, ParameterValues? values, Vec2? labelAt = null)
     {
         var offset = 20 * pixel;
-        string Label(ValueKind kind, string prefix = "", string suffix = "")
+        var label = labelAt
+            ?? (_labelOverride.TryGetValue(dimension.Id, out var dragged) ? dragged : (Vec2?)null)
+            ?? (dimension.Label is { } stored ? new Vec2(stored.X, stored.Y) : null);
+
+        string Label(ValueKind kind, string prefix = "")
         {
-            var text = dimension.Value.Text;
+            var text = dimension.Value.Text.Trim();
+            var unit = kind == ValueKind.Angle ? "°" : " mm";
             string number;
             try
             {
@@ -1351,43 +1644,122 @@ public sealed partial class SketchEditor
             {
                 number = "?";
             }
-            var plain = double.TryParse(text.Replace("mm", "").Replace("deg", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-            return plain ? $"{prefix}{number}{suffix}" : $"{prefix}{text} = {number}{suffix}";
+            var bare = text.Replace("mm", "").Replace("deg", "").Replace("°", "").Trim();
+            var plain = double.TryParse(bare, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+            return plain ? $"{prefix}{number}{unit}" : $"{prefix}{text} = {number}{unit}";
+        }
+
+        // A linear dimension between a and b, measured along `along`: the dimension line runs
+        // level with the label, with extension lines from the measured points.
+        Annotation Linear(Vec2 a, Vec2 b, Vec2 along, Vec2 automatic)
+        {
+            var n = Perpendicular(along);
+            var middle = (a + b) * 0.5;
+            var anchor = middle + (label ?? automatic);
+            var (from, to) = (a + n * Dot(anchor - a, n), b + n * Dot(anchor - b, n));
+            var extensions = new List<(Vec2, Vec2)>();
+            foreach (var (point, foot) in new[] { (a, from), (b, to) })
+            {
+                var gap = foot - point;
+                if (gap.Length > 2 * pixel)
+                {
+                    extensions.Add((point + Normalized(gap) * (2 * pixel), foot + Normalized(gap) * (4 * pixel)));
+                }
+            }
+            // A label moved past the ends gets the dimension line extended to it.
+            var t = Dot(anchor - (from + to) * 0.5, Normalized(to - from) is var u && (to - from).Length > 1e-12 ? u : along);
+            var half = (to - from).Length / 2;
+            if (Math.Abs(t) > half)
+            {
+                var end = t > 0 ? ((to - from).Length > 1e-12 ? to : from) : from;
+                extensions.Add((end, (from + to) * 0.5 + (Normalized(to - from) is var w && (to - from).Length > 1e-12 ? w : along) * t));
+            }
+            return new Annotation(item, anchor, Label(ValueKind.Length), true, from, to) { Extensions = extensions };
         }
 
         switch (dimension)
         {
             case DistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
             {
-                var n = Away((a + b) * 0.5, Perpendicular(Normalized(b - a)));
-                var (from, to) = (a + n * offset, b + n * offset);
-                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
+                var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
+                var n = Away((a + b) * 0.5, Perpendicular(along));
+                return Linear(a, b, along, n * offset);
             }
             case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
             {
                 var foot = ClosestOnLine(line.Start, line.End, a);
-                return new Annotation(item, (a + foot) * 0.5, Label(ValueKind.Length), true, a, foot);
+                var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
+                return Linear(a, foot, along, Perpendicular(along) * offset);
             }
-            case HorizontalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
+            case HorizontalDistanceDimension when Pair(dimension) is var (a, b):
+                return Linear(a, b, new Vec2(1, 0), new Vec2(0, Math.Max(a.Y, b.Y) - (a.Y + b.Y) / 2 + offset));
+            case VerticalDistanceDimension when Pair(dimension) is var (a, b):
+                return Linear(a, b, new Vec2(0, 1), new Vec2(Math.Max(a.X, b.X) - (a.X + b.X) / 2 + offset, 0));
+            case RadiusDimension or DiameterDimension:
             {
-                var y = Math.Max(a.Y, b.Y) + offset;
-                var (from, to) = (new Vec2(a.X, y), new Vec2(b.X, y));
-                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
+                var curveRef = dimension is RadiusDimension r ? r.Curve : ((DiameterDimension)dimension).Curve;
+                if (CurveOf(curveRef) is not { } c || Center(c) is not { } center)
+                {
+                    return null;
+                }
+                var radius = c is CircleCurve k ? k.Radius : ((ArcCurve)c).Radius;
+                Vec2 direction;
+                if (label is { } l && l.Length > 1e-9)
+                {
+                    direction = Normalized(l);
+                }
+                else
+                {
+                    // Concentric circles get their labels fanned out instead of on one line.
+                    var (_, outward, _) = LabelSpot(c);
+                    var earlier = Feature.Constraints.TakeWhile(x => x.Id != dimension.Id)
+                        .Count(x => x is RadiusDimension or DiameterDimension && CurveOf(x is RadiusDimension rr ? rr.Curve : ((DiameterDimension)x).Curve) is { } other
+                                    && Center(other) is { } oc && (oc - center).Length < 1e-6);
+                    direction = c is CircleCurve ? Polar(Math.PI / 4 + earlier * Math.PI / 6) : outward;
+                }
+                var anchor = center + (label ?? direction * (radius + offset));
+                var rim = center + direction * radius;
+                var from = dimension is RadiusDimension ? center : center - direction * radius;
+                var extensions = (anchor - center).Length > radius ? new List<(Vec2, Vec2)> { (rim, anchor) } : [];
+                return new Annotation(item, anchor, Label(ValueKind.Length, dimension is RadiusDimension ? "R" : "⌀"), true, from, rim) { Extensions = extensions };
             }
-            case VerticalDistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
-            {
-                var x = Math.Max(a.X, b.X) + offset;
-                var (from, to) = (new Vec2(x, a.Y), new Vec2(x, b.Y));
-                return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
-            }
-            case RadiusDimension r when CurveOf(r.Curve) is { } c && LabelSpot(c) is var (spot, outward, _) && Center(c) is { } center:
-                return new Annotation(item, spot + outward * offset, Label(ValueKind.Length, "R"), true, center, spot);
-            case DiameterDimension r when CurveOf(r.Curve) is { } c && LabelSpot(c) is var (spot, outward, _) && Center(c) is { } center:
-                return new Annotation(item, spot + outward * offset, Label(ValueKind.Length, "⌀"), true, center - (spot - center), spot);
             case AngleDimension a when CurveOf(a.A) is LineCurve l1 && CurveOf(a.B) is LineCurve l2:
             {
-                var mid = ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
-                return new Annotation(item, mid, Label(ValueKind.Angle, suffix: "°"), true);
+                var vertex = Intersection(l1, l2);
+                if (vertex is not { } v)
+                {
+                    var mid = ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
+                    return new Annotation(item, mid + (label ?? Vec2.Zero), Label(ValueKind.Angle), true);
+                }
+                // Directions from the vertex towards each line's far end.
+                Vec2 Far(LineCurve l) => (l.Start - v).Length > (l.End - v).Length ? Normalized(l.Start - v) : Normalized(l.End - v);
+                var (d1, d2) = (Far(l1), Far(l2));
+                var reach = Math.Min(Math.Max((l1.End - l1.Start).Length, 1e-9), Math.Max((l2.End - l2.Start).Length, 1e-9)) * 0.6;
+                var automatic = Normalized(d1 + d2 is var sum && sum.Length > 1e-9 ? sum : Perpendicular(d1)) * Math.Max(reach, 40 * pixel);
+                var at = v + (label ?? automatic);
+                var r = Math.Max((at - v).Length, 1e-9);
+                var phi = AngleOf(v, at);
+                (double Start, double Sweep)? arc = null;
+                foreach (var s1 in new[] { d1, d1 * -1 })
+                {
+                    foreach (var s2 in new[] { d2, d2 * -1 })
+                    {
+                        var (a1, a2) = (Math.Atan2(s1.Y, s1.X), Math.Atan2(s2.Y, s2.X));
+                        var sweep = Normalize(a2 - a1);
+                        if (sweep > Math.PI)
+                        {
+                            (a1, sweep) = (a2, 2 * Math.PI - sweep);
+                        }
+                        if (arc is null && Normalize(phi - a1) <= sweep + 1e-9)
+                        {
+                            arc = (a1, sweep);
+                        }
+                    }
+                }
+                return new Annotation(item, at, Label(ValueKind.Angle), true)
+                {
+                    Arc = arc is { } k2 ? (v, r, k2.Start, k2.Sweep) : null,
+                };
             }
             default:
                 return null;

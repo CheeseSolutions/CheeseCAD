@@ -30,6 +30,14 @@ public sealed class SketchFeature : Feature
     public string NewConstraintId() => $"c{NextConstraintNumber++}";
 
     /// <summary>Solves the sketch with the given parameter values (and optionally dragged points).</summary>
+    // Dimension label positions don't change the geometry: moving one shouldn't rebuild anything.
+    internal override string CacheJson()
+    {
+        var copy = (SketchFeature)MemberwiseClone();
+        copy.Constraints = [.. Constraints.Select(c => c is SketchDimension { Label: not null } d ? d with { Label = null } : c)];
+        return Json(copy);
+    }
+
     public SketchSolution Solve(ParameterValues parameters, IReadOnlyDictionary<string, Vec2>? moved = null, bool pin = false) =>
         SketchSolver.Solve(Entities, Constraints, parameters, moved, pin);
 

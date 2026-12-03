@@ -97,7 +97,9 @@ public sealed class BrowserPanel : UserControl
                 BodyClicked?.Invoke(index);
                 e.Handled = true;
             };
-            _content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { check, label } });
+            var bodyIcon = Icons.Make("shell", 16);
+            bodyIcon.VerticalAlignment = VerticalAlignment.Center;
+            _content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { check, bodyIcon, label } });
         }
         if (session.Bodies.Count == 0)
         {
@@ -119,7 +121,7 @@ public sealed class BrowserPanel : UserControl
                     0 => "  ✓ fully constrained",
                     var n => $"  {n} DOF",
                 };
-                var item = Item(feature.Name + status);
+                var item = Item("sketch", feature.Name + status);
                 ToolTip.SetTip(item, "Double-click to edit");
                 var id = feature.Id;
                 item.DoubleTapped += (_, _) => SketchEditRequested?.Invoke(id);
@@ -131,13 +133,25 @@ public sealed class BrowserPanel : UserControl
                 _content.Children.Add(Ui.Header("Construction"));
                 foreach (var plane in planes)
                 {
-                    _content.Children.Add(Item(plane.Name));
+                    _content.Children.Add(Item("plane", plane.Name));
                 }
             }
         }
     }
 
-    private static TextBlock Item(string text) => new() { Text = text, Margin = new Thickness(12, 2, 8, 2) };
+    private static Control Item(string icon, string text)
+    {
+        var image = Icons.Make(icon, 16);
+        image.VerticalAlignment = VerticalAlignment.Center;
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(12, 2, 8, 2),
+            Background = Brushes.Transparent,
+            Children = { image, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } },
+        };
+    }
 
     private static TextBlock Muted(string text) => new() { Text = text, Margin = new Thickness(12, 2), Foreground = Brushes.Gray };
 }
@@ -513,7 +527,7 @@ public sealed class TimelineStrip : UserControl
                     {
                         Children =
                         {
-                            new TextBlock { Text = Glyph(feature.DisplayType), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center },
+                            Icon(feature),
                             new TextBlock { Text = feature.Name, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
                         },
                     },
@@ -652,21 +666,17 @@ public sealed class TimelineStrip : UserControl
         };
     }
 
-    private static string Glyph(string type) => type switch
+    private static Control Icon(Feature feature)
     {
-        "Sketch" => "✎",
-        "Extrude" => "⬆",
-        "Revolve" => "↻",
-        "Fillet" => "◜",
-        "Chamfer" => "◸",
-        "Shell" => "▢",
-        "Combine" => "⊕",
-        "Plane" => "▱",
-        "Hole" => "◎",
-        "Pattern" => "⁙",
-        "Mirror" => "⇋",
-        "Import" => "⤓",
-        "Script" => "{ }",
-        _ => "•",
-    };
+        var name = feature switch
+        {
+            PatternFeature { Kind: PatternKind.Linear } => "linear",
+            PatternFeature => "circular",
+            OffsetPlaneFeature => "plane",
+            _ => feature.DisplayType.ToLowerInvariant(),
+        };
+        var icon = Icons.Make(Icons.Has(name) ? name : "sketch", 20);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        return icon;
+    }
 }

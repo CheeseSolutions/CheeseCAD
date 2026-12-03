@@ -31,6 +31,9 @@ public interface IPanelTool : IViewportTool
     /// <summary>What to highlight instead of the normal selection.</summary>
     IReadOnlyCollection<PickId> Highlighted { get; }
 
+    /// <summary>Draw the model's bodies see-through and unclickable (e.g. so sketch profiles under a preview can be picked).</summary>
+    bool GhostBodies => false;
+
     /// <summary>Closes without keeping changes.</summary>
     void Cancel();
 }
@@ -211,7 +214,7 @@ public sealed class FeatureDialog : IPanelTool
         };
 
         // New features that need a selection start picking it.
-        if (isNew && _selectors.FirstOrDefault(s => s.Toggle is not null && s.Describe().StartsWith("Select", StringComparison.Ordinal)) is { } empty)
+        if (isNew && (_selectors.FirstOrDefault(s => s.Regions) ?? _selectors.FirstOrDefault(s => s.Toggle is not null && s.Describe().StartsWith("Select", StringComparison.Ordinal))) is { } empty)
         {
             Activate(empty);
         }
@@ -225,6 +228,9 @@ public sealed class FeatureDialog : IPanelTool
     public Control Panel { get; }
     public IReadOnlyList<SceneBody> ExtraBodies => _extra;
     public IReadOnlyCollection<PickId> Highlighted => _highlighted;
+
+    /// <summary>While picking profiles the feature stays built, drawn see-through over its profiles.</summary>
+    public bool GhostBodies => _active is { Regions: true };
     public string FeatureId => _feature.Id;
 
     private int Index => _session.Document.Root.Features.IndexOf(_feature);
@@ -307,6 +313,7 @@ public sealed class FeatureDialog : IPanelTool
 
     private void Activate(Selector? selector)
     {
+        var ghostChanged = (_active?.Regions ?? false) != (selector?.Regions ?? false);
         _active = selector;
         foreach (var s in _selectors)
         {
@@ -320,15 +327,21 @@ public sealed class FeatureDialog : IPanelTool
             }
         }
         // Picking happens on the feature's input: roll back to just before it.
-        var marker = _active?.Toggle is not null ? Index : _baseMarker;
+        // Profiles are picked with the feature still built (shown see-through), so the result is visible while choosing.
+        var marker = _active is { Toggle: not null, Regions: false } ? Index : _baseMarker;
         if (_session.Document.Root.Marker != marker)
         {
             _session.Preview(d => d.Root.Marker = marker);
         }
+        else if (ghostChanged && Index >= 0)
+        {
+            // Same timeline, different presentation (see-through bodies, profiles): rebuild the view.
+            _session.Preview(_ => { });
+        }
         _hint.Text = _active is null
             ? "Drag the arrows or type values. Enter = OK, Esc = Cancel."
             : _active.Regions
-                ? "Click profiles to add or remove them. Esc ends picking."
+                ? "Click profiles to add or remove them (the result shows see-through). Esc ends picking."
                 : $"Click to add or remove {_active.Label.ToLowerInvariant()}. Esc ends picking.";
         if (_active is null)
         {
@@ -349,8 +362,9 @@ public sealed class FeatureDialog : IPanelTool
         _error.Text = _lastError ?? "";
         // While picking the feature isn't built; its last error may already be stale.
         _error.IsVisible = _lastError is not null && !Picking;
-        _error.Foreground = _session.Result?.Features.FirstOrDefault(f => f.FeatureId == _feature.Id)?.State == FeatureState.Warning
-            ? Ui.WarningBrush : Ui.ErrorBrush;
+        _error.Foreground = _lastError?.StartsWith("No profile picked", StringComparison.Ordinal) == true ? Ui.HeaderBrush
+            : _session.Result?.Features.FirstOrDefault(f => f.FeatureId == _feature.Id)?.State == FeatureState.Warning
+                ? Ui.WarningBrush : Ui.ErrorBrush;
         _editor?.ShowResult(_error.IsVisible ? _lastError : null);
         UpdateRegions();
         UpdateHighlights();
@@ -394,7 +408,14 @@ public sealed class FeatureDialog : IPanelTool
 
     private void ExprRow(string label, Func<Expr> get, Action<Expr> set, Func<bool>? visible = null)
     {
-        var box = new TextBox { FontSize = 12 };
+        // Plain numbers are in the row's unit (mm or degrees); shown inside the box.
+        var unit = label.Contains("angle", StringComparison.OrdinalIgnoreCase) ? "°" : label == "Count" ? "" : "mm";
+        var box = new TextBox
+        {
+            FontSize = 12,
+            InnerRightContent = unit.Length == 0 ? null : new TextBlock { Text = unit, Foreground = Ui.HeaderBrush, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
+        };
+        ToolTip.SetTip(box, unit.Length == 0 ? "A number or an expression" : $"Plain numbers are {(unit == "°" ? "degrees" : "mm")}; also e.g. 1 in, wall * 2");
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         void Commit()
         {
@@ -714,6 +735,10 @@ public sealed class FeatureDialog : IPanelTool
         Describe = () =>
         {
             var profile = get();
+            if (profile.SketchId.Length == 0)
+            {
+                return "Select profiles";
+            }
             var name = _session.FeatureName(profile.SketchId);
             return profile.Points.Count == 0 ? $"{name}: all profiles" : $"{name}: {profile.Points.Count} profile{(profile.Points.Count == 1 ? "" : "s")}";
         },
@@ -737,10 +762,18 @@ public sealed class FeatureDialog : IPanelTool
             var local = (Math.Round(Vec3.Dot(hit - plane.Origin, plane.XDirection), 3), Math.Round(Vec3.Dot(hit - plane.Origin, plane.YDirection), 3));
             var profile = get();
             var values = Values;
-            if (region.SketchId != profile.SketchId || profile.Points.Count == 0)
+            if (region.SketchId != profile.SketchId)
             {
                 set(new ProfileRef { SketchId = region.SketchId, Points = [local] });
                 return null;
+            }
+            if (profile.Points.Count == 0)
+            {
+                // "All profiles": spell them out, so the click can take one away.
+                profile = profile with
+                {
+                    Points = [.. _regions.Where(r => r.SketchId == region.SketchId).Select(r => InteriorPoint(r)).OfType<(double, double)>().Select(p => (Expr2)p)],
+                };
             }
             var inside = profile.Points.Where(p => region.Region.Face.Contains(plane.ToWorld(new Vec2(values.Evaluate(p.X, ValueKind.Length), values.Evaluate(p.Y, ValueKind.Length))))).ToList();
             var points = profile.Points.ToList();
@@ -752,10 +785,10 @@ public sealed class FeatureDialog : IPanelTool
             {
                 points.Add(local);
             }
-            set(profile with { Points = points });
+            set(points.Count == 0 ? new ProfileRef { SketchId = "" } : profile with { Points = points });
             return null;
         },
-        Clear = () => set(get() with { Points = [] }),
+        Clear = () => set(new ProfileRef { SketchId = "" }),
     };
 
     /// <summary>Profiles shown for picking: those of the feature's own sketch and of every unused sketch.</summary>
@@ -799,6 +832,30 @@ public sealed class FeatureDialog : IPanelTool
                 _extra.Add(new SceneBody(Lifted(region.Face, sketch.Plane.Normal, state), color));
             }
         }
+    }
+
+    /// <summary>A point inside a region (sketch coordinates): the centre of its largest triangle.</summary>
+    private (double, double)? InteriorPoint(RegionPick region)
+    {
+        var geometry = DesignSession.GeometryFor(region.Region.Face);
+        var (p, i) = (geometry.Positions, geometry.Indices);
+        var best = (Area: -1.0, Point: default(Vec3));
+        for (var t = 0; t + 2 < i.Length; t += 3)
+        {
+            Vec3 V(uint k) => new(p[3 * k], p[3 * k + 1], p[3 * k + 2]);
+            var (a, b, c) = (V(i[t]), V(i[t + 1]), V(i[t + 2]));
+            var area = Vec3.Cross(b - a, c - a).Length;
+            if (area > best.Area)
+            {
+                best = (area, (a + b + c) * (1.0 / 3));
+            }
+        }
+        if (best.Area < 0)
+        {
+            return null;
+        }
+        var local = region.Sketch.Plane.ToLocal(best.Point);
+        return (Math.Round(local.X, 3), Math.Round(local.Y, 3));
     }
 
     /// <summary>Sketches referenced by any feature other than <paramref name="exceptId"/>.</summary>
