@@ -24,6 +24,22 @@ public enum StandardView
 }
 
 /// <summary>
+/// Takes over left-button input and keys in the viewport (e.g. the sketcher); camera
+/// navigation stays with the viewport. Positions are in viewport coordinates (DIPs).
+/// </summary>
+public interface IViewportTool
+{
+    void PointerMoved(Point position, KeyModifiers modifiers);
+
+    void PointerPressed(Point position, KeyModifiers modifiers, int clickCount);
+
+    void PointerReleased(Point position, KeyModifiers modifiers);
+
+    /// <summary>Returns true if the key was used (before the viewport's shortcuts see it).</summary>
+    bool KeyDown(Key key, KeyModifiers modifiers);
+}
+
+/// <summary>
 /// 3D viewport hosting the <see cref="SceneRenderer"/>.
 /// Mouse (Fusion-like): left click selects (Ctrl/Shift toggles), middle-drag pans,
 /// Shift+middle-drag or right-drag orbits, wheel zooms at the cursor, double-middle-click fits.
@@ -50,6 +66,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     public Viewport()
     {
         Focusable = true;
+        ConfigureKeys();
         // Developer aid for screenshots: CHEESECAD_VIEW="yawDegrees,pitchDegrees".
         if (Environment.GetEnvironmentVariable("CHEESECAD_VIEW") is { } view &&
             view.Split(',') is [var yaw, var pitch] &&
@@ -62,6 +79,72 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     }
 
     public OrbitCamera Camera { get; } = new();
+
+    private IViewportTool? _tool;
+
+    /// <summary>The active tool; while set, there's no 3D picking or hover.</summary>
+    public IViewportTool? Tool
+    {
+        get => _tool;
+        set
+        {
+            _tool = value;
+            if (_hover is not null)
+            {
+                _hover = null;
+                _highlights = _highlights with { Hover = null };
+                HoverChanged?.Invoke(null);
+            }
+            RequestNextFrameRendering();
+        }
+    }
+
+    /// <summary>The ray through a viewport point.</summary>
+    public (Vector3 Origin, Vector3 Direction) RayAt(Point p)
+    {
+        var (w, h) = (Math.Max(Bounds.Width, 1), Math.Max(Bounds.Height, 1));
+        return Camera.Ray((float)(p.X / w * 2 - 1), (float)(1 - p.Y / h * 2), (float)(w / h));
+    }
+
+    /// <summary>Where a world point appears in the viewport (null if behind the camera).</summary>
+    public Point? ToScreen(Vector3 world)
+    {
+        var (w, h) = (Math.Max(Bounds.Width, 1), Math.Max(Bounds.Height, 1));
+        var clip = Vector4.Transform(new Vector4(world, 1), Camera.View * Camera.Projection((float)(w / h)));
+        if (clip.W <= 1e-6f)
+        {
+            return null;
+        }
+        return new Point((clip.X / clip.W + 1) / 2 * w, (1 - clip.Y / clip.W) / 2 * h);
+    }
+
+    /// <summary>Turns the camera to look straight at a plane, centred on a point of it.</summary>
+    public void LookAt(Plane3 plane, Vec3 center, double radius)
+    {
+        var n = plane.Normal;
+        var pitch = (float)Math.Asin(Math.Clamp(n.Z, -1, 1));
+        float yaw;
+        if (Math.Abs(n.Z) > 0.999)
+        {
+            // Plan views: turn so the plane's X axis points right.
+            var x = plane.XDirection;
+            yaw = (float)Math.Atan2(-x.X, x.Y);
+            pitch = Math.Sign(n.Z) * OrbitCamera.MaxPitch;
+        }
+        else
+        {
+            yaw = (float)Math.Atan2(n.Y, n.X);
+        }
+        var target = new Vector3((float)center.X, (float)center.Y, (float)center.Z);
+        var distance = Camera.Distance;
+        if (radius > 0)
+        {
+            var fit = new OrbitCamera { FieldOfView = Camera.FieldOfView };
+            fit.Fit(target, (float)radius);
+            distance = fit.Distance;
+        }
+        AnimateTo(yaw, pitch, target, distance, animate: true);
+    }
 
     /// <summary>
     /// Developer aid: CHEESECAD_SPIN=1 orbits and zooms continuously while hovering the
@@ -102,6 +185,19 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     /// <summary>The camera moved (for the view cube).</summary>
     public event Action? CameraChanged;
+
+    public Viewport ConfigureKeys()
+    {
+        // Tunnel, so the tool sees keys (Tab, Escape, letters) before shortcuts and focus navigation.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (_tool?.KeyDown(e.Key, e.KeyModifiers) == true)
+            {
+                e.Handled = true;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        return this;
+    }
 
     public bool ShowGrid
     {
@@ -214,6 +310,14 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     /// <summary>Picks at a viewport point as if clicked (and hovers it), e.g. for scripted screenshots.</summary>
     public void SimulateClick(Point at, KeyModifiers modifiers)
     {
+        if (_tool is { } tool)
+        {
+            tool.PointerMoved(at, modifiers);
+            tool.PointerPressed(at, modifiers, 1);
+            tool.PointerReleased(at, modifiers);
+            tool.PointerMoved(at + new Point(30, 20), modifiers);
+            return;
+        }
         _clickRequest = (at, modifiers);
         _hoverRequest = at;
         RequestNextFrameRendering();
@@ -322,6 +426,14 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
             : props.IsRightButtonPressed ? DragMode.Orbit
             : DragMode.None;
         _leftDown = props.IsLeftButtonPressed;
+        if (_leftDown && _tool is not null)
+        {
+            e.Pointer.Capture(this);
+            Focus();
+            _tool.PointerPressed(_pressPosition, e.KeyModifiers, e.ClickCount);
+            e.Handled = true;
+            return;
+        }
         if (_drag != DragMode.None)
         {
             _animation?.Dispose();
@@ -348,6 +460,9 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
                 Camera.Pan((float)(delta.X / size), (float)(delta.Y / size));
                 Changed();
                 break;
+            case DragMode.None when _tool is not null:
+                _tool.PointerMoved(position, e.KeyModifiers);
+                break;
             default:
                 _hoverRequest = position;
                 RequestNextFrameRendering();
@@ -359,6 +474,13 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         var position = e.GetPosition(this);
+        if (_leftDown && _tool is not null && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            _leftDown = false;
+            e.Pointer.Capture(null);
+            _tool.PointerReleased(position, e.KeyModifiers);
+            return;
+        }
         if (_leftDown && e.InitialPressMouseButton == MouseButton.Left)
         {
             var moved = position - _pressPosition;

@@ -9,6 +9,8 @@ using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
+using CheeseCAD.Model.Features;
+using CheeseCAD.Model.References;
 using CheeseCAD.Rendering;
 
 namespace CheeseCAD.App;
@@ -38,6 +40,11 @@ public sealed class MainWindow : Window
     private readonly TextBlock _status = new() { Margin = new Thickness(8, 3), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly TextBlock _hoverInfo = new() { Margin = new Thickness(8, 3), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, Foreground = Brushes.Gray };
     private readonly HashSet<PickId> _selection = [];
+    private readonly SketchOverlay _sketchOverlay;
+    private readonly Canvas _inputLayer = new();
+    // Right margin keeps the sketch toolbar clear of the view cube.
+    private readonly Panel _toolbarHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 130, 0) };
+    private SketchMode? _sketchMode;
     private readonly List<RelayCommand> _commands = [];
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
@@ -49,6 +56,7 @@ public sealed class MainWindow : Window
     {
         Width = 1400;
         Height = 860;
+        _sketchOverlay = new SketchOverlay(_viewport);
         _viewCube = new ViewCube(_viewport.Camera)
         {
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -80,7 +88,7 @@ public sealed class MainWindow : Window
             Content = new StackPanel { Children = { _parameters, new Separator { Margin = new Thickness(0, 8) }, _properties } },
             Background = Ui.PanelBackground,
         };
-        var viewportArea = new Panel { Children = { _viewport, _viewCube } };
+        var viewportArea = new Panel { Children = { _viewport, _sketchOverlay, _inputLayer, _toolbarHost, _viewCube } };
 
         var middle = new Grid { ColumnDefinitions = new ColumnDefinitions("240,4,*,4,330") };
         Grid.SetColumn(_browser, 0);
@@ -181,12 +189,25 @@ public sealed class MainWindow : Window
                 Toggle("_Grid", true, on => _viewport.ShowGrid = on),
             },
         };
+        var sketch = new MenuItem
+        {
+            Header = "S_ketch",
+            Items =
+            {
+                Item("New sketch on _XY", () => NewSketch(PlaneRef.XY), null, () => _session.LastError is null),
+                Item("New sketch on X_Z", () => NewSketch(PlaneRef.XZ), null, () => _session.LastError is null),
+                Item("New sketch on _YZ", () => NewSketch(PlaneRef.YZ), null, () => _session.LastError is null),
+                Item("New sketch on selected _face", NewSketchOnFace, null, () => SelectedPlanarFace() is not null),
+                new Separator(),
+                Item("_Finish sketch", ExitSketch, "Ctrl+Enter", () => _sketchMode is not null),
+            },
+        };
         var select = new MenuItem
         {
             Header = "_Select",
             Items = { Filter("Faces", PickFilter.Faces), Filter("Edges", PickFilter.Edges), Filter("Vertices", PickFilter.Vertices) },
         };
-        return new Menu { Items = { file, edit, view, select } };
+        return new Menu { Items = { file, edit, view, sketch, select } };
     }
 
     private void WireEvents()
@@ -197,6 +218,9 @@ public sealed class MainWindow : Window
             UpdateStatus();
         });
         _viewport.CameraChanged += _viewCube.InvalidateVisual;
+        _viewport.CameraChanged += _sketchOverlay.InvalidateVisual;
+        _browser.SketchEditRequested += EnterSketch;
+        _timeline.EditRequested += f => EnterSketch(f.Id);
         _viewCube.ViewRequested += _viewport.ShowView;
         _viewport.HoverChanged += hit => _hoverInfo.Text = hit is { } h ? HoverText(h) : "";
         _viewport.Clicked += OnClicked;
@@ -223,6 +247,7 @@ public sealed class MainWindow : Window
 
     private void Attach(DesignSession session)
     {
+        ExitSketch();
         _session = session;
         session.Rebuilt += OnRebuilt;
         session.StateChanged += UpdateTitle;
@@ -253,6 +278,7 @@ public sealed class MainWindow : Window
 
     private void Reload(bool quiet = false)
     {
+        ExitSketch();
         try
         {
             _session.Reload();
@@ -398,20 +424,37 @@ public sealed class MainWindow : Window
             return;
         }
         _simulated = true;
-        var points = clicks.Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Select(p => p.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray())
-            .ToList();
-        var delay = 1500;
-        foreach (var (p, i) in points.Select((p, i) => (p, i)))
+        // CHEESECAD_SKETCH=<sketch name or id> opens that sketch for editing first.
+        // (or XY / XZ / YZ for a new sketch on that plane).
+        if (Environment.GetEnvironmentVariable("CHEESECAD_SKETCH") is { } sketchName)
         {
-            DispatcherTimer.RunOnce(() => _viewport.SimulateClick(new Point(p[0], p[1]), i == 0 ? KeyModifiers.None : KeyModifiers.Control),
-                TimeSpan.FromMilliseconds(delay + 300 * i));
+            if (sketchName is "XY" or "XZ" or "YZ")
+            {
+                NewSketch(new OriginPlane(sketchName));
+            }
+            else if (_session.Document.Root.Features.FirstOrDefault(f => f.Name == sketchName || f.Id == sketchName) is { } sketch)
+            {
+                EnterSketch(sketch.Id);
+            }
+        }
+        // Entries are "x,y" clicks or "key:L" key presses (sent to the active tool).
+        var steps = clicks.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var delay = 1500;
+        foreach (var (step, i) in steps.Select((p, i) => (p, i)))
+        {
+            Action action = step.StartsWith("key:", StringComparison.Ordinal)
+                ? () => _viewport.Tool?.KeyDown(Enum.Parse<Key>(step[4..]), KeyModifiers.None)
+                : () =>
+                {
+                    var p = step.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    _viewport.SimulateClick(new Point(p[0], p[1]), i == 0 || _viewport.Tool is not null ? KeyModifiers.None : KeyModifiers.Control);
+                };
+            DispatcherTimer.RunOnce(action, TimeSpan.FromMilliseconds(delay + 300 * i));
         }
     }
 
     private void OnRebuilt()
     {
-        SimulateClicks();
         // Indices may now point at different topology; keep only whole-body selections that still exist.
         _selection.RemoveWhere(s => s.Kind != PickKind.Body || s.Body >= _session.Bodies.Count);
         UpdateScene();
@@ -420,11 +463,10 @@ public sealed class MainWindow : Window
         _parameters.Update(_session);
         _timeline.Update(_session);
         _properties.ShowSelection(_session, _selection);
-        foreach (var command in _commands)
-        {
-            command.Refresh();
-        }
+        UpdateSketchDisplay();
+        RefreshCommands();
         UpdateStatus();
+        SimulateClicks();
     }
 
     private void UpdateScene()
@@ -436,6 +478,167 @@ public sealed class MainWindow : Window
         if (scene.Count > 0)
         {
             _fitOnNextBuild = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- sketching
+
+    /// <summary>Sketches not used by any feature yet are shown (dimmed) like in Fusion.</summary>
+    private void UpdateSketchDisplay()
+    {
+        var displays = new List<SketchDisplay>();
+        if (_session.Result is { } result)
+        {
+            var options = Model.Serialization.DocumentJson.Options;
+            var features = _session.Document.Root.Features;
+            var json = features.ToDictionary(f => f.Id, f => System.Text.Json.JsonSerializer.Serialize(f, options));
+            foreach (var feature in features.OfType<SketchFeature>())
+            {
+                // Referenced by id anywhere in another feature: consumed (profile, axis, ...).
+                var consumed = json.Any(kv => kv.Key != feature.Id && kv.Value.Contains($"\"{feature.Id}\"", StringComparison.Ordinal));
+                if (consumed || feature.Id == _sketchMode?.SketchId || feature.Suppressed || !result.State.Sketches.TryGetValue(feature.Id, out var sketch))
+                {
+                    continue;
+                }
+                var construction = feature.Entities.Where(e => e.Construction).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+                displays.Add(new SketchDisplay(sketch.Plane, sketch.Curves, construction));
+            }
+        }
+        _sketchOverlay.Inactive = displays;
+        _sketchOverlay.InvalidateVisual();
+    }
+
+    private void NewSketch(PlaneRef plane)
+    {
+        if (_session.Result is not { } result)
+        {
+            return;
+        }
+        Plane3 resolved;
+        try
+        {
+            resolved = plane.Resolve(result.State);
+        }
+        catch (ModelException e)
+        {
+            ShowMessage($"Can't sketch there: {e.Message}");
+            return;
+        }
+        ExitSketch();
+        string? id = null;
+        _session.Edit("New sketch", d => id = d.Root.Add(new SketchFeature { Plane = plane }).Id);
+        EnterSketch(id!, resolved);
+    }
+
+    /// <summary>The single selected planar face, as a reference that names exactly that face.</summary>
+    private FacePlane? SelectedPlanarFace()
+    {
+        if (_selection.Count != 1 || _selection.First() is not { Kind: PickKind.Face } pick || _session.Result is not { } result
+            || pick.Body >= _session.Bodies.Count)
+        {
+            return null;
+        }
+        var body = _session.Bodies[pick.Body].Body;
+        if (pick.Index >= body.Faces.Count || body.Faces[pick.Index].Type != SurfaceType.Plane)
+        {
+            return null;
+        }
+        foreach (var name in body.FaceNames[pick.Index].OrderByDescending(n => n.Length))
+        {
+            var query = new NamedFaces(name);
+            if (query.Resolve(result.State).ToList() is [var only] && only.Body.Id == body.Id && only.Index == pick.Index)
+            {
+                return new FacePlane(query);
+            }
+        }
+        return null;
+    }
+
+    private void NewSketchOnFace()
+    {
+        if (SelectedPlanarFace() is { } plane)
+        {
+            NewSketch(plane);
+        }
+        else
+        {
+            ShowMessage("Select one planar face to sketch on.");
+        }
+    }
+
+    private void EnterSketch(string sketchId) => EnterSketch(sketchId, null);
+
+    private void EnterSketch(string sketchId, Plane3? plane)
+    {
+        ExitSketch();
+        if (_session.Document.Root.Find(sketchId) is not SketchFeature feature)
+        {
+            return;
+        }
+        if (plane is null)
+        {
+            try
+            {
+                plane = _session.Result?.State.Sketches.TryGetValue(sketchId, out var built) == true
+                    ? built.Plane
+                    : _session.Result is { } r ? feature.Plane.Resolve(r.State) : null;
+            }
+            catch (ModelException e)
+            {
+                ShowMessage($"Can't edit {feature.Name}: {e.Message}");
+                return;
+            }
+        }
+        if (plane is not { } p)
+        {
+            ShowMessage($"Can't edit {feature.Name} until the design builds.");
+            return;
+        }
+        try
+        {
+            _sketchMode = new SketchMode(_session, sketchId, p, _viewport, _sketchOverlay, _inputLayer, ExitSketch);
+        }
+        catch (Exception e) when (e is ModelException or Model.Expressions.ExpressionException)
+        {
+            ShowMessage($"Can't edit {feature.Name}: {e.Message}");
+            return;
+        }
+        _selection.Clear();
+        SelectionChanged();
+        _viewport.Tool = _sketchMode;
+        _sketchOverlay.Active = _sketchMode;
+        _toolbarHost.Children.Add(_sketchMode.Toolbar);
+
+        // Look straight at the sketch, framing its geometry (or the current view size).
+        var points = _sketchMode.Editor.AllPoints().Select(x => x.Position).ToList();
+        var (min, max) = (new Vec2(points.Min(q => q.X), points.Min(q => q.Y)), new Vec2(points.Max(q => q.X), points.Max(q => q.Y)));
+        var radius = points.Count > 1 ? (max - min).Length / 2 * 1.3 : 0;
+        _viewport.LookAt(p, p.ToWorld((min + max) * 0.5), radius);
+        _viewport.Focus();
+        UpdateSketchDisplay();
+        RefreshCommands();
+    }
+
+    private void ExitSketch()
+    {
+        if (_sketchMode is not { } mode)
+        {
+            return;
+        }
+        _sketchMode = null;
+        mode.Dispose();
+        _viewport.Tool = null;
+        _sketchOverlay.Active = null;
+        _toolbarHost.Children.Clear();
+        UpdateSketchDisplay();
+        RefreshCommands();
+    }
+
+    private void RefreshCommands()
+    {
+        foreach (var command in _commands)
+        {
+            command.Refresh();
         }
     }
 

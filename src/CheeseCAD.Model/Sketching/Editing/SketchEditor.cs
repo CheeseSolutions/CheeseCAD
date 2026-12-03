@@ -77,6 +77,7 @@ public sealed class SketchEditor
     private SketchSolution? _dragSolution;
     private (Vec2 Start, SketchItem Item, Dictionary<string, Vec2> Origins)? _drag;
     private Vec2? _boxStart;
+    private SketchItem? _clickItem;
     private Vec2 _pointer;
     private double _pixel = 0.1;
     private SketchTool _tool;
@@ -233,7 +234,12 @@ public sealed class SketchEditor
         {
             _drag = (p, item, DragOrigins(item));
         }
-        else if (Hovered is null)
+        else if (Hovered is { } fixedItem)
+        {
+            // Constraints, the origin and the axes: selectable, not draggable.
+            _clickItem = fixedItem;
+        }
+        else
         {
             _boxStart = p;
         }
@@ -253,6 +259,12 @@ public sealed class SketchEditor
                 return;
             }
             SelectClicked(drag.Item, additive);
+            return;
+        }
+        if (_clickItem is { } clicked)
+        {
+            _clickItem = null;
+            SelectClicked(clicked, additive);
             return;
         }
         if (_boxStart is { } start)
@@ -442,7 +454,8 @@ public sealed class SketchEditor
         return [.. hits.OrderBy(h => h.Priority).ThenBy(h => h.Distance).Select(h => h.Item)];
     }
 
-    private IEnumerable<(string Ref, Vec2 Position)> AllPoints()
+    /// <summary>Every named point of the solved sketch (origin first).</summary>
+    public IEnumerable<(string Ref, Vec2 Position)> AllPoints()
     {
         yield return ("origin", Vec2.Zero);
         foreach (var (id, curve) in Solution.Curves)
@@ -1030,7 +1043,8 @@ public sealed class SketchEditor
 
     // ---------------------------------------------------------------- committing
 
-    private static Expr Number(double value) => new(Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture));
+    // New dimensions take the current size, rounded the way it would be typed.
+    private static Expr Number(double value) => new(Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Builds a change on copies of the entity and constraint lists, solves the result and
@@ -1200,6 +1214,15 @@ public sealed class SketchEditor
         _ => ("", []),
     };
 
+    /// <summary>Centre of the sketch's points; labels go on the side facing away from it.</summary>
+    private Vec2 Centroid()
+    {
+        var points = AllPoints().Skip(1).Select(p => p.Position).ToList();
+        return points.Count == 0 ? Vec2.Zero : points.Aggregate((a, b) => a + b) * (1.0 / points.Count);
+    }
+
+    private Vec2 Away(Vec2 at, Vec2 normal) => Dot(at - Centroid(), normal) < 0 ? normal * -1 : normal;
+
     private Vec2? GlyphSpot(string host, double pixel, Dictionary<string, int> count)
     {
         if (host is "origin" or "x-axis" or "y-axis")
@@ -1217,6 +1240,10 @@ public sealed class SketchEditor
             return null;
         }
         var (position, outward, along) = LabelSpot(curve);
+        if (curve is LineCurve)
+        {
+            outward = Away(position, outward);
+        }
         return position + outward * (14 * pixel) + along * (14 * pixel * n);
     }
 
@@ -1244,7 +1271,7 @@ public sealed class SketchEditor
         {
             case DistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
             {
-                var n = Perpendicular(Normalized(b - a));
+                var n = Away((a + b) * 0.5, Perpendicular(Normalized(b - a)));
                 var (from, to) = (a + n * offset, b + n * offset);
                 return new Annotation(item, (from + to) * 0.5, Label(ValueKind.Length), true, from, to);
             }

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
+using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Rendering;
@@ -54,6 +55,9 @@ public sealed class BrowserPanel : UserControl
 
     /// <summary>A body was clicked (index into the session's bodies).</summary>
     public event Action<int>? BodyClicked;
+
+    /// <summary>A sketch was double-clicked (its feature id).</summary>
+    public event Action<string>? SketchEditRequested;
 
     public void Update(DesignSession session)
     {
@@ -111,7 +115,11 @@ public sealed class BrowserPanel : UserControl
                     0 => "  ✓ fully constrained",
                     var n => $"  {n} DOF",
                 };
-                _content.Children.Add(Item(feature.Name + status));
+                var item = Item(feature.Name + status);
+                ToolTip.SetTip(item, "Double-click to edit");
+                var id = feature.Id;
+                item.DoubleTapped += (_, _) => SketchEditRequested?.Invoke(id);
+                _content.Children.Add(item);
             }
             var planes = session.Document.Root.Features.Where(f => result.State.Planes.ContainsKey(f.Id)).ToList();
             if (planes.Count > 0)
@@ -446,6 +454,9 @@ public sealed class TimelineStrip : UserControl
     public event Action<Feature>? SuppressToggled;
     public event Action<Feature>? DeleteRequested;
 
+    /// <summary>Double-click or "Edit sketch" on a sketch.</summary>
+    public event Action<Feature>? EditRequested;
+
     public void Update(DesignSession session)
     {
         _items.Children.Clear();
@@ -490,7 +501,15 @@ public sealed class TimelineStrip : UserControl
             suppress.Click += (_, _) => SuppressToggled?.Invoke(feature);
             var delete = new MenuItem { Header = "Delete" };
             delete.Click += (_, _) => DeleteRequested?.Invoke(feature);
-            button.ContextMenu = new ContextMenu { Items = { suppress, delete } };
+            var menu = new ContextMenu { Items = { suppress, delete } };
+            if (feature is SketchFeature)
+            {
+                var edit = new MenuItem { Header = "Edit sketch" };
+                edit.Click += (_, _) => EditRequested?.Invoke(feature);
+                menu.Items.Insert(0, edit);
+                button.DoubleTapped += (_, _) => EditRequested?.Invoke(feature);
+            }
+            button.ContextMenu = menu;
             _items.Children.Add(button);
         }
     }

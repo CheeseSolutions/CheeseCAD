@@ -70,6 +70,27 @@ Viewport (Fusion-like):
 | Fit all | double middle click, or F |
 | Home / standard views | view cube, H, 1–6 (front, back, left, right, top, bottom) |
 
+Sketching: **Sketch ▸ New sketch on XY/XZ/YZ** or **on selected face**, or
+double-click a sketch in the browser or timeline to edit it.
+
+| Action | Mouse / key |
+|---|---|
+| Line chain / rectangle / centre rectangle / circle / arc / point | L / R / Shift+R / C / A / P |
+| End the line chain, cancel the tool, clear the selection | Enter, Esc (repeatedly) |
+| Select, add to selection | click, Ctrl/Shift + click |
+| Box select (window ➜ / crossing ⬅) | drag on empty space left-to-right / right-to-left |
+| Next of several items under the cursor | Tab |
+| Move geometry (solver keeps constraints) | drag a point or curve |
+| Dimension the selection, then type a value or expression | D; double-click a dimension to edit it |
+| Construction toggle, delete | X, Del |
+| Constraints | toolbar (coincident, H, V, parallel, ⊥, tangent, equal, concentric, midpoint, symmetric, fix) |
+| Finish sketch | toolbar, or Ctrl+Enter |
+
+Colours: blue geometry can still move, white is fully constrained, orange dashed
+is construction. Drawing infers coincidence (snapping to points), point-on-curve
+and horizontal/vertical; a change that would over-constrain the sketch is refused
+with a message.
+
 Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
 switches the projection.
 

@@ -13,15 +13,14 @@ public sealed record SessionBody(Body Body, BodyGeometry Geometry);
 
 /// <summary>
 /// The open document and its latest build. Edits go through <see cref="Edit"/> (undoable,
-/// marks the document dirty); rebuilding — regeneration and tessellation — runs on a
-/// worker thread, and edits made meanwhile are queued until it finishes. All members
-/// are used from the UI thread.
+/// marks the document dirty) and apply at once; rebuilding — regeneration and
+/// tessellation — runs on a worker thread from a snapshot, and edits made meanwhile
+/// trigger another build when it finishes. All members are used from the UI thread.
 /// </summary>
 public sealed class DesignSession
 {
     private static readonly ConditionalWeakTable<Shape, BodyGeometry> GeometryCache = new();
 
-    private readonly Queue<(string Name, Action<Document> Change)> _queued = new();
     private bool _busy;
     private bool _rebuildAgain;
 
@@ -51,24 +50,14 @@ public sealed class DesignSession
     /// <summary>Applies an undoable change and rebuilds.</summary>
     public void Edit(string name, Action<Document> change)
     {
-        if (_busy)
-        {
-            _queued.Enqueue((name, change));
-            return;
-        }
-        Apply(name, change);
-        _ = RebuildAsync();
-    }
-
-    private void Apply(string name, Action<Document> change)
-    {
         Document.Transact(name, () => change(Document));
         SetDirty(true);
+        _ = RebuildAsync();
     }
 
     public void Undo()
     {
-        if (!_busy && Document.CanUndo)
+        if (Document.CanUndo)
         {
             Document.Undo();
             SetDirty(true);
@@ -78,7 +67,7 @@ public sealed class DesignSession
 
     public void Redo()
     {
-        if (!_busy && Document.CanRedo)
+        if (Document.CanRedo)
         {
             Document.Redo();
             SetDirty(true);
@@ -125,11 +114,11 @@ public sealed class DesignSession
             do
             {
                 _rebuildAgain = false;
-                var document = Document;
                 var watch = Stopwatch.StartNew();
                 try
                 {
-                    var (result, bodies) = await Task.Run(() => Build(document));
+                    var regenerate = Document.SnapshotForRegenerate();
+                    var (result, bodies) = await Task.Run(() => Build(regenerate));
                     Result = result;
                     Bodies = bodies;
                     LastError = null;
@@ -140,12 +129,6 @@ public sealed class DesignSession
                 }
                 LastBuildTime = watch.Elapsed;
                 Rebuilt?.Invoke();
-
-                while (_queued.TryDequeue(out var edit))
-                {
-                    Apply(edit.Name, edit.Change);
-                    _rebuildAgain = true;
-                }
             }
             while (_rebuildAgain);
         }
@@ -155,9 +138,9 @@ public sealed class DesignSession
         }
     }
 
-    private static (RegenResult, IReadOnlyList<SessionBody>) Build(Document document)
+    private static (RegenResult, IReadOnlyList<SessionBody>) Build(Func<RegenResult> regenerate)
     {
-        var result = document.Regenerate();
+        var result = regenerate();
         var bodies = result.State.Bodies
             .AsParallel().AsOrdered()
             .Select(b => new SessionBody(b, GeometryFor(b.Shape)))

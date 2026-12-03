@@ -87,6 +87,15 @@ rebuilds that change topology (re-resolving it by face names comes with M5).
   disambiguation list with hover preview, box/lasso selection.
 - Colour status for under/fully/over-constrained geometry.
 
+Progress (2026-12-03): sketching on origin planes and planar faces; line chain,
+two-point and centre rectangle, circle, centre arc, point; construction toggle;
+inferred coincident/point-on/horizontal/vertical; constraint toolbar; inline
+dimensions with expressions; pinned live drag; ranked picking with Tab cycling;
+window/crossing box select; free/fixed colouring; over-constraining and
+collapsing changes refused. The editor (`SketchEditor`) is UI-independent and
+unit-tested. Still to do: 3-point and tangent arcs, sketch fillet, trim/extend,
+offset, mirror, project edge, disambiguation list, lasso.
+
 ## M5 — Interactive features and timeline editing
 
 - Feature dialogs with live preview and on-canvas drag handles: extrude, revolve,

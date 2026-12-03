@@ -60,6 +60,19 @@ public sealed class Document
     public RegenResult Regenerate(IReadOnlyDictionary<string, Expr>? parameterOverrides = null) =>
         _regenerator.Run(Root, EvaluateParameters(parameterOverrides));
 
+    /// <summary>
+    /// Captures the document as it is now and returns a regeneration of that snapshot,
+    /// safe to run on another thread while the document keeps being edited (feature
+    /// results are still cached across runs; don't run two at once).
+    /// </summary>
+    public Func<RegenResult> SnapshotForRegenerate()
+    {
+        var options = DocumentJson.Options;
+        var root = JsonSerializer.Deserialize<Component>(JsonSerializer.SerializeToNode(Root, options), options) ?? new Component();
+        var parameters = EvaluateParameters();
+        return () => _regenerator.Run(root, parameters);
+    }
+
     // ---------------------------------------------------------------- undo
 
     /// <summary>Runs <paramref name="change"/> as one undoable step.</summary>
