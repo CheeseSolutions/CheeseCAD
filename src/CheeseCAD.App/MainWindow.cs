@@ -173,7 +173,17 @@ public sealed class MainWindow : Window
                 item.InputGesture = keys;
                 // Plain keys only act in the viewport, so typing in a text box isn't a shortcut.
                 var target = keys.KeyModifiers == KeyModifiers.None ? _viewport.KeyBindings : KeyBindings;
-                target.Add(new KeyBinding { Gesture = keys, Command = command });
+                // Avalonia runs key bindings before the key is routed, so the active tool (sketcher,
+                // dialog, measure) gets first refusal here; otherwise e.g. Esc would only clear the selection.
+                var key = new RelayCommand(() =>
+                {
+                    if (!ToolTakesKey(keys) && (enabled?.Invoke() ?? true))
+                    {
+                        action();
+                    }
+                }, () => _viewport.Tool is not null || (enabled?.Invoke() ?? true));
+                _commands.Add(key);
+                target.Add(new KeyBinding { Gesture = keys, Command = key });
             }
             return item;
         }
@@ -391,6 +401,10 @@ public sealed class MainWindow : Window
         ribbon.AddTab("INSPECT", inspect);
         return ribbon;
     }
+
+    /// <summary>Offers a shortcut key to the active tool first (not while typing in a text box).</summary>
+    private bool ToolTakesKey(KeyGesture keys) =>
+        _viewport.Tool is { } tool && FocusManager?.GetFocusedElement() is not TextBox && tool.KeyDown(keys.Key, keys.KeyModifiers);
 
     private void WireEvents()
     {
@@ -877,6 +891,12 @@ public sealed class MainWindow : Window
         var delay = 1500;
         foreach (var (step, i) in steps.Select((p, i) => (p, i)))
         {
+            // raw:press|release|move:x,y (viewport coordinates) and rawkey:Key go through the platform's input pipeline, like real input.
+            if (step.StartsWith("raw", StringComparison.Ordinal))
+            {
+                DispatcherTimer.RunOnce(() => DevInput.Send(this, _viewport, step), TimeSpan.FromMilliseconds(delay + 300 * i));
+                continue;
+            }
             // ribbon:Label clicks a ribbon button; focused:Key sends a key to the focused element (as typing would); log prints focus and tool.
             if (step.StartsWith("ribbon:", StringComparison.Ordinal) || step.StartsWith("focused:", StringComparison.Ordinal) || step == "log")
             {
@@ -885,7 +905,7 @@ public sealed class MainWindow : Window
                     var focused = FocusManager?.GetFocusedElement();
                     if (step == "log")
                     {
-                        Console.Error.WriteLine($"STATE focus={focused?.GetType().Name ?? "null"} tool={_sketchMode?.Editor.Tool.ToString() ?? "-"}");
+                        Console.Error.WriteLine($"STATE focus={focused?.GetType().Name ?? "null"}{(focused is TextBox tb ? $"[{tb.PlaceholderText}|{tb.Text}|attached={TopLevel.GetTopLevel(tb) is not null}]" : "")} tool={_sketchMode?.Editor.Tool.ToString() ?? "-"}");
                     }
                     else if (step.StartsWith("ribbon:", StringComparison.Ordinal))
                     {
