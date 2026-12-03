@@ -36,6 +36,9 @@ public sealed class Body
 
     public Body With(Shape shape, ImmutableArray<ImmutableHashSet<string>> faceNames) => new(Id, Name, shape, faceNames);
 
+    /// <summary>The same body under another name.</summary>
+    public Body Renamed(string name) => new(Id, name, Shape, FaceNames) { _faces = _faces, _edges = _edges };
+
     /// <summary>
     /// Names for the faces of an operation's result: each result face inherits the
     /// names of every argument face that became it, plus names the feature assigns

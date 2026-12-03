@@ -84,13 +84,13 @@ Double-click a sketch in the browser or timeline to edit it.
 
 | Action | Mouse / key |
 |---|---|
-| Line chain / rectangle / centre rectangle / circle / arc / point | L / R / Shift+R / C / A / P |
+| Line chain / rectangle / centre rectangle / circle / arc / point (the ribbon groups variants under ▾) | L / R / Shift+R / C / A / P |
 | 3-point arc, tangent arc (from a line/arc end) | Shift+A, toolbar |
 | Type sizes while drawing (line length/angle, rectangle width/height, circle diameter, arc radius): typed ones are fixed and become dimensions, the cursor sets the rest | type in the box by the preview; Tab next box, Enter place |
 | Fillet a corner of two lines (then type the radius) | Shift+F |
 | Trim the piece between intersections / extend a line | T / E |
 | Offset the selection (chains stay joined; one parameter drives it) | O, then type the distance |
-| Mirror about the selected axis or construction line | M |
+| Mirror: click the geometry, Enter, click the mirror line (or with geometry + a construction line/axis selected: at once) | M |
 | Project model edges/vertices (fixed) | toolbar ▸ Project, click edges, Esc ends |
 | End the line chain / leave the tool (back to selecting), then clear the selection | Enter / Esc, Esc |
 | Select, add to selection | click, Ctrl/Shift + click |
@@ -137,6 +137,11 @@ see the error, and click its field to pick the reference again.
 
 Inspect ▸ Measure (I): click one item for its size (area, length, diameter,
 volume, bounding box), or two for distance, axis-to-axis distance and angle.
+The measurements are drawn in the view too (distance line with its X/Y/Z legs,
+diameters, the bounding box).
+
+Browser: the checkboxes show or hide bodies and sketches (sketches a feature uses
+start hidden); double-click a body or right-click either to rename it.
 
 Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
 switches the projection.

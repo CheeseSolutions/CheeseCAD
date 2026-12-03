@@ -11,6 +11,10 @@ public sealed class Component
     public string Id { get; set; } = "root";
     public string Name { get; set; } = "Root";
 
+    /// <summary>Names the user gave bodies (body id → name); others keep their default "BodyN".</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? BodyNames { get; set; }
+
     /// <summary>The timeline, in order.</summary>
     public List<Feature> Features { get; set; } = [];
 

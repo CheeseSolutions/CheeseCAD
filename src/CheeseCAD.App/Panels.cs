@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Features;
@@ -45,6 +46,8 @@ public sealed class BrowserPanel : UserControl
 {
     private readonly StackPanel _content = new();
     private readonly HashSet<string> _hidden = [];
+    private readonly Dictionary<string, bool> _sketchShown = new(StringComparer.Ordinal);
+    private DesignSession? _session;
 
     public BrowserPanel()
     {
@@ -55,6 +58,13 @@ public sealed class BrowserPanel : UserControl
     /// <summary>Body ids the user hid.</summary>
     public IReadOnlySet<string> Hidden => _hidden;
 
+    /// <summary>Whether a sketch is shown when the user hasn't said (Fusion: until a feature uses it).</summary>
+    public Func<string, bool>? SketchShownByDefault { get; set; }
+
+    public bool SketchShown(string sketchId) =>
+        _sketchShown.TryGetValue(sketchId, out var shown) ? shown : SketchShownByDefault?.Invoke(sketchId) ?? true;
+
+    /// <summary>A body or sketch was shown or hidden.</summary>
     public event Action? VisibilityChanged;
 
     /// <summary>A body was clicked (index into the session's bodies).</summary>
@@ -63,43 +73,43 @@ public sealed class BrowserPanel : UserControl
     /// <summary>A sketch was double-clicked (its feature id).</summary>
     public event Action<string>? SketchEditRequested;
 
+    /// <summary>A body (id) was renamed.</summary>
+    public event Action<string, string>? BodyRenamed;
+
+    /// <summary>A sketch (feature id) was renamed.</summary>
+    public event Action<string, string>? SketchRenamed;
+
     public void Update(DesignSession session)
     {
+        _session = session;
         _content.Children.Clear();
         _content.Children.Add(Ui.Header("Bodies"));
         for (var i = 0; i < session.Bodies.Count; i++)
         {
             var body = session.Bodies[i].Body;
             var index = i;
-            var check = new CheckBox { IsChecked = !_hidden.Contains(body.Id), Margin = new Thickness(8, 0, 0, 0), MinWidth = 0 };
-            check.IsCheckedChanged += (_, _) =>
-            {
-                if (check.IsChecked == true)
+            var id = body.Id;
+            var row = Row(
+                "shell",
+                body.Name,
+                !_hidden.Contains(id),
+                shown =>
                 {
-                    _hidden.Remove(body.Id);
-                }
-                else
-                {
-                    _hidden.Add(body.Id);
-                }
-                VisibilityChanged?.Invoke();
-            };
-            var label = new TextBlock
-            {
-                Text = $"{body.Name}",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0),
-                Cursor = new Cursor(StandardCursorType.Hand),
-            };
-            ToolTip.SetTip(label, $"{body.Id} · {Ui.Mm(body.Shape.Volume)} mm³ · {body.Faces.Count} faces");
-            label.PointerPressed += (_, e) =>
-            {
-                BodyClicked?.Invoke(index);
-                e.Handled = true;
-            };
-            var bodyIcon = Icons.Make("shell", 16);
-            bodyIcon.VerticalAlignment = VerticalAlignment.Center;
-            _content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { check, bodyIcon, label } });
+                    if (shown)
+                    {
+                        _hidden.Remove(id);
+                    }
+                    else
+                    {
+                        _hidden.Add(id);
+                    }
+                    VisibilityChanged?.Invoke();
+                },
+                name => BodyRenamed?.Invoke(id, name),
+                $"{body.Id} · {Ui.Mm(body.Shape.Volume)} mm³ · {body.Faces.Count} faces\nClick: select · double-click or right-click: rename",
+                click: () => BodyClicked?.Invoke(index),
+                doubleClick: null);
+            _content.Children.Add(row);
         }
         if (session.Bodies.Count == 0)
         {
@@ -118,14 +128,24 @@ public sealed class BrowserPanel : UserControl
                 var status = solution?.DegreesOfFreedom switch
                 {
                     null => "",
-                    0 => "  ✓ fully constrained",
+                    0 => "  ✓",
                     var n => $"  {n} DOF",
                 };
-                var item = Item("sketch", feature.Name + status);
-                ToolTip.SetTip(item, "Double-click to edit");
                 var id = feature.Id;
-                item.DoubleTapped += (_, _) => SketchEditRequested?.Invoke(id);
-                _content.Children.Add(item);
+                _content.Children.Add(Row(
+                    "sketch",
+                    feature.Name,
+                    SketchShown(id),
+                    shown =>
+                    {
+                        _sketchShown[id] = shown;
+                        VisibilityChanged?.Invoke();
+                    },
+                    name => SketchRenamed?.Invoke(id, name),
+                    $"{(status.Length == 0 ? "" : status.Trim() == "✓" ? "Fully constrained · " : status.Trim() + " · ")}Double-click: edit · right-click: rename",
+                    click: null,
+                    doubleClick: () => SketchEditRequested?.Invoke(id),
+                    suffix: status));
             }
             var planes = session.Document.Root.Features.Where(f => result.State.Planes.ContainsKey(f.Id)).ToList();
             if (planes.Count > 0)
@@ -137,6 +157,106 @@ public sealed class BrowserPanel : UserControl
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A browser row: visibility checkbox, icon, name (renamed in place: double-click when
+    /// there's no other double-click action, or the context menu's Rename).
+    /// </summary>
+    private Control Row(string icon, string name, bool shown, Action<bool> setShown, Action<string> rename, string tip,
+        Action? click, Action? doubleClick, string suffix = "")
+    {
+        var check = new CheckBox { IsChecked = shown, Margin = new Thickness(8, 0, 0, 0), MinWidth = 0 };
+        ToolTip.SetTip(check, "Show / hide");
+        check.IsCheckedChanged += (_, _) => setShown(check.IsChecked == true);
+        var image = Icons.Make(icon, 16);
+        image.VerticalAlignment = VerticalAlignment.Center;
+        var label = new TextBlock
+        {
+            Text = name + suffix,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(label, tip);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Children = { check, image, label } };
+
+        void StartRename()
+        {
+            var box = new TextBox { Text = name, MinWidth = 140, FontSize = 12, Padding = new Thickness(4, 1) };
+            var done = false;
+            void Finish(bool keep)
+            {
+                if (done)
+                {
+                    return;
+                }
+                done = true;
+                var text = box.Text?.Trim() ?? "";
+                if (keep && text.Length > 0 && text != name)
+                {
+                    rename(text);
+                }
+                else if (_session is { } session)
+                {
+                    Update(session);
+                }
+            }
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Escape)
+                {
+                    Finish(e.Key == Key.Enter);
+                    e.Handled = true;
+                }
+            };
+            box.LostFocus += (_, _) => Finish(true);
+            row.Children[row.Children.IndexOf(label)] = box;
+            Dispatcher.UIThread.Post(() =>
+            {
+                box.Focus();
+                box.SelectAll();
+            }, DispatcherPriority.Loaded);
+        }
+
+        if (click is not null)
+        {
+            label.PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(label).Properties.IsLeftButtonPressed)
+                {
+                    click();
+                    e.Handled = true;
+                }
+            };
+        }
+        label.DoubleTapped += (_, e) =>
+        {
+            if (doubleClick is not null)
+            {
+                doubleClick();
+            }
+            else
+            {
+                StartRename();
+            }
+            e.Handled = true;
+        };
+        var menu = new ContextMenu();
+        if (doubleClick is not null)
+        {
+            var edit = new MenuItem { Header = "Edit" };
+            edit.Click += (_, _) => doubleClick();
+            menu.Items.Add(edit);
+        }
+        var renameItem = new MenuItem { Header = "Rename" };
+        renameItem.Click += (_, _) => StartRename();
+        menu.Items.Add(renameItem);
+        var toggle = new MenuItem { Header = shown ? "Hide" : "Show" };
+        toggle.Click += (_, _) => check.IsChecked = !(check.IsChecked == true);
+        menu.Items.Add(toggle);
+        row.ContextMenu = menu;
+        return row;
     }
 
     private static Control Item(string icon, string text)

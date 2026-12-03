@@ -158,6 +158,66 @@ public sealed class Ribbon : UserControl
         return button;
     }
 
+    /// <summary>One choice of a <see cref="Split"/> button.</summary>
+    public sealed record Variant(string Icon, string Label, string Tip, Action Run);
+
+    /// <summary>
+    /// A Fusion-style button for a family of tools (e.g. rectangle: two-point, centre): clicking
+    /// runs the current variant; the ▾ strip below lists them all, and the one picked becomes
+    /// the current one. Returns the main button (for highlighting) and the whole control.
+    /// </summary>
+    public static (Button Main, Control Control) Split(string label, IReadOnlyList<Variant> variants)
+    {
+        var current = variants[0];
+        var icon = new ContentControl { Content = Icons.Make(current.Icon, 28), HorizontalAlignment = HorizontalAlignment.Center };
+        var main = new Button
+        {
+            Content = new StackPanel { Spacing = 2, Children = { icon, new TextBlock { Text = label, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center } } },
+            Padding = new Thickness(4, 4, 4, 0),
+            MinWidth = 50,
+            Background = Brushes.Transparent,
+            Focusable = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        void Show()
+        {
+            icon.Content = Icons.Make(current.Icon, 28);
+            ToolTip.SetTip(main, $"{current.Tip}\nMore in ▾ below.");
+        }
+        Show();
+        ToolTip.SetShowDelay(main, 350);
+        main.Click += (_, _) => current.Run();
+        var menu = new MenuFlyout();
+        foreach (var variant in variants)
+        {
+            var item = new MenuItem { Header = variant.Label, Icon = Icons.Make(variant.Icon, 18) };
+            ToolTip.SetTip(item, variant.Tip);
+            item.Click += (_, _) =>
+            {
+                current = variant;
+                Show();
+                variant.Run();
+            };
+            menu.Items.Add(item);
+        }
+        var more = new Button
+        {
+            Content = new TextBlock { Text = "▾", FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
+            Padding = new Thickness(0, -2, 0, 0),
+            Height = 13,
+            MinHeight = 0,
+            Background = Brushes.Transparent,
+            Focusable = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Flyout = menu,
+        };
+        ToolTip.SetTip(more, $"{label}: {string.Join(", ", variants.Select(v => v.Label))}");
+        var control = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Children = { main, more } };
+        return (main, control);
+    }
+
     /// <summary>A small icon-only button.</summary>
     public static Button Small(string icon, string tip, ICommand? command = null, Action? click = null)
     {

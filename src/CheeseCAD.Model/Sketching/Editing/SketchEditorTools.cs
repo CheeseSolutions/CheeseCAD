@@ -764,17 +764,116 @@ public sealed partial class SketchEditor
     /// <summary>Mirrors the selected geometry about the selected axis or construction line (symmetric copies).</summary>
     public bool Mirror()
     {
-        var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
-        var mirrorLines = curves.Where(c => c is "x-axis" or "y-axis" || (IsConstruction(c) && Solution.Curves.GetValueOrDefault(c) is LineCurve)).ToList();
-        var about = mirrorLines.FirstOrDefault(c => c is "x-axis" or "y-axis") ?? (mirrorLines.Count == 1 ? mirrorLines[0] : null);
-        var originals = curves.Where(c => c != about && Solution.Curves.ContainsKey(c))
-            .Concat(Selected(SketchItemKind.Point).Select(s => s.Ref).Where(r => Solution.Curves.GetValueOrDefault(r) is PointCurve))
-            .Distinct()
-            .ToList();
-        if (about is null || CurveOf(about) is not LineCurve axis || originals.Count == 0)
+        if (MirrorPlan() is not { } plan)
         {
             Message = "Mirror: select the geometry and one construction line or axis to mirror about.";
             Changed?.Invoke();
+            return false;
+        }
+        return MirrorAbout(plan.About, plan.Originals);
+    }
+
+    /// <summary>The mirror line and the geometry to mirror, from the selection (null if it has no single mirror line).</summary>
+    private (string About, List<string> Originals)? MirrorPlan()
+    {
+        var curves = Selected(SketchItemKind.Curve).Select(s => s.Ref).ToList();
+        var mirrorLines = curves.Where(c => c is "x-axis" or "y-axis" || (IsConstruction(c) && Solution.Curves.GetValueOrDefault(c) is LineCurve)).ToList();
+        var about = mirrorLines.FirstOrDefault(c => c is "x-axis" or "y-axis") ?? (mirrorLines.Count == 1 ? mirrorLines[0] : null);
+        var originals = MirrorOriginals(about);
+        return about is null || originals.Count == 0 ? null : (about, originals);
+    }
+
+    private List<string> MirrorOriginals(string? about) =>
+        Selected(SketchItemKind.Curve).Select(s => s.Ref).Where(c => c != about && Solution.Curves.ContainsKey(c))
+            .Concat(Selected(SketchItemKind.Point).Select(s => s.Ref).Where(r => Solution.Curves.GetValueOrDefault(r) is PointCurve))
+            .Distinct()
+            .ToList();
+
+    /// <summary>Whether the Mirror tool has its geometry and waits for the line to mirror about.</summary>
+    public bool MirrorPickingLine { get; private set; }
+
+    /// <summary>
+    /// The Mirror button: mirrors at once when the selection has the geometry and one mirror
+    /// line; otherwise starts the Mirror tool (click the geometry, Enter, click the mirror line).
+    /// </summary>
+    public void BeginMirror()
+    {
+        if (MirrorPlan() is { } plan)
+        {
+            if (MirrorAbout(plan.About, plan.Originals))
+            {
+                _selection.Clear();
+                Changed?.Invoke();
+            }
+            return;
+        }
+        var keep = _selection.Where(i => i.Kind != SketchItemKind.Constraint && i.Ref is not ("origin" or "x-axis" or "y-axis")).ToList();
+        Tool = SketchTool.Mirror;
+        _selection.Clear();
+        _selection.UnionWith(keep);
+        MirrorPickingLine = _selection.Count > 0;
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Enter in the Mirror tool: done picking geometry, now the mirror line.</summary>
+    public void MirrorNext()
+    {
+        if (MirrorOriginals(null).Count == 0)
+        {
+            Message = "Mirror: click the geometry to mirror first.";
+        }
+        else
+        {
+            MirrorPickingLine = true;
+            Message = Hint;
+        }
+        Changed?.Invoke();
+    }
+
+    private void MirrorClick()
+    {
+        if (ClickedItem() is not { } item || item.Ref == "origin")
+        {
+            return;
+        }
+        // An axis can only be the mirror line; so can any line once the geometry is picked.
+        if (MirrorPickingLine || item.Ref is "x-axis" or "y-axis")
+        {
+            if (item.Kind != SketchItemKind.Curve || CurveOf(item.Ref) is not LineCurve)
+            {
+                Message = "Mirror: click a line or an axis to mirror about.";
+                Changed?.Invoke();
+                return;
+            }
+            var originals = MirrorOriginals(item.Ref);
+            if (originals.Count == 0)
+            {
+                Message = "Mirror: click the geometry to mirror first.";
+                Changed?.Invoke();
+                return;
+            }
+            if (MirrorAbout(item.Ref, originals))
+            {
+                _selection.Clear();
+                MirrorPickingLine = false;
+                Message = "Mirrored. Click more geometry to mirror, or Esc.";
+                Changed?.Invoke();
+            }
+            return;
+        }
+        if (!_selection.Remove(item))
+        {
+            _selection.Add(item);
+        }
+        Message = Hint;
+        Changed?.Invoke();
+    }
+
+    private bool MirrorAbout(string about, List<string> originals)
+    {
+        if (CurveOf(about) is not LineCurve axis)
+        {
             return false;
         }
         Vec2 R(Vec2 p) => Reflect(p, axis.Start, axis.End);

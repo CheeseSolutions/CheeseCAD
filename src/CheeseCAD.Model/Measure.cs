@@ -33,6 +33,19 @@ public sealed record MeasureTarget(Body Body, TopologyKind Kind, int Index = 0)
     };
 }
 
+/// <summary>What a measure line is: the measurement itself, its X/Y/Z legs, or a guide (box edges, axes).</summary>
+public enum MeasureLineKind
+{
+    Main,
+    X,
+    Y,
+    Z,
+    Guide,
+}
+
+/// <summary>A line to draw for a measurement (A == B: just a label at a point), with an optional label.</summary>
+public sealed record MeasureGraphic(Vec3 A, Vec3 B, string? Label, MeasureLineKind Kind = MeasureLineKind.Main);
+
 /// <summary>Measurements of one or two targets, as labelled values (mm, mm², mm³, degrees).</summary>
 public static class Measure
 {
@@ -43,6 +56,105 @@ public static class Measure
         2 => Between(targets[0], targets[1]),
         _ => [("Selected", $"{targets.Count} items (measure takes one or two)")],
     };
+
+    /// <summary>Lines and labels showing the measurements in the view.</summary>
+    public static IReadOnlyList<MeasureGraphic> Graphics(IReadOnlyList<MeasureTarget> targets) => targets.Count switch
+    {
+        1 => SingleGraphics(targets[0]),
+        2 => BetweenGraphics(targets[0], targets[1]),
+        _ => [],
+    };
+
+    private static IReadOnlyList<MeasureGraphic> SingleGraphics(MeasureTarget t)
+    {
+        switch (t.Kind)
+        {
+            case TopologyKind.Face:
+                var face = t.Body.Faces[t.Index];
+                return face.Type == SurfaceType.Cylinder
+                    ? [new(face.Center, face.Center, $"⌀{Mm(2 * face.Radius)} mm · {Mm(face.Area)} mm²")]
+                    : [new(face.Center, face.Center, $"{Mm(face.Area)} mm²")];
+            case TopologyKind.Edge:
+                var edge = t.Body.Edges[t.Index];
+                if (edge.Type == CurveType.Circle)
+                {
+                    // A diameter across the circle, perpendicular to its axis.
+                    var axis = edge.Direction.Normalized();
+                    var across = Vec3.Cross(axis, Vec3.AreParallel(axis, Vec3.UnitX, 1e-3) ? Vec3.UnitY : Vec3.UnitX).Normalized() * edge.Radius;
+                    return [new(edge.Center - across, edge.Center + across, $"⌀{Mm(2 * edge.Radius)} mm")];
+                }
+                return edge.Type == CurveType.Line
+                    ? [new(edge.Start, edge.End, $"{Mm(edge.Length)} mm")]
+                    : [new(edge.Middle, edge.Middle, $"{Mm(edge.Length)} mm")];
+            case TopologyKind.Vertex:
+                var v = t.Body.Shape.Vertices()[t.Index];
+                return [new(v, v, Point(v))];
+            default:
+                // The bounding box: its edges, with the three sizes on the edges from the low corner.
+                var box = t.Body.Shape.Bounds;
+                var (lo, hi) = (box.Min, box.Max);
+                var size = box.Size;
+                var lines = new List<MeasureGraphic>
+                {
+                    new(lo, new Vec3(hi.X, lo.Y, lo.Z), $"{Mm(size.X)} mm", MeasureLineKind.X),
+                    new(lo, new Vec3(lo.X, hi.Y, lo.Z), $"{Mm(size.Y)} mm", MeasureLineKind.Y),
+                    new(lo, new Vec3(lo.X, lo.Y, hi.Z), $"{Mm(size.Z)} mm", MeasureLineKind.Z),
+                };
+                Vec3 C(int i) => new((i & 1) == 0 ? lo.X : hi.X, (i & 2) == 0 ? lo.Y : hi.Y, (i & 4) == 0 ? lo.Z : hi.Z);
+                for (var i = 0; i < 8; i++)
+                {
+                    foreach (var bit in new[] { 1, 2, 4 })
+                    {
+                        if ((i & bit) == 0 && i != 0)
+                        {
+                            lines.Add(new(C(i), C(i | bit), null, MeasureLineKind.Guide));
+                        }
+                    }
+                }
+                return lines;
+        }
+    }
+
+    private static IReadOnlyList<MeasureGraphic> BetweenGraphics(MeasureTarget a, MeasureTarget b)
+    {
+        var lines = new List<MeasureGraphic>();
+        var (distance, pa, pb) = a.Shape.DistanceTo(b.Shape);
+        var d = pb - pa;
+        lines.Add(new(pa, pb, $"{Mm(distance)} mm"));
+        // The X, Y and Z legs, when the distance isn't along one axis already.
+        var legs = new[] { Math.Abs(d.X), Math.Abs(d.Y), Math.Abs(d.Z) }.Count(x => x > 1e-6 * Math.Max(1, distance));
+        if (legs > 1)
+        {
+            var (px, py) = (pa + new Vec3(d.X, 0, 0), pa + new Vec3(d.X, d.Y, 0));
+            if (Math.Abs(d.X) > 1e-9)
+            {
+                lines.Add(new(pa, px, $"X {Mm(Math.Abs(d.X))}", MeasureLineKind.X));
+            }
+            if (Math.Abs(d.Y) > 1e-9)
+            {
+                lines.Add(new(px, py, $"Y {Mm(Math.Abs(d.Y))}", MeasureLineKind.Y));
+            }
+            if (Math.Abs(d.Z) > 1e-9)
+            {
+                lines.Add(new(py, pb, $"Z {Mm(Math.Abs(d.Z))}", MeasureLineKind.Z));
+            }
+        }
+        if (a.Center is { } ca && b.Center is { } cb)
+        {
+            var between = cb - ca;
+            if (a.Direction is { } axisA && b.Direction is { } axisB && Vec3.AreParallel(axisA, axisB))
+            {
+                var axis = axisA.Normalized();
+                var foot = ca + axis * Vec3.Dot(between, axis);
+                lines.Add(new(foot, cb, $"axes {Mm((cb - foot).Length)} mm", MeasureLineKind.Guide));
+            }
+            else
+            {
+                lines.Add(new(ca, cb, $"centres {Mm(between.Length)} mm", MeasureLineKind.Guide));
+            }
+        }
+        return lines;
+    }
 
     private static string Mm(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 

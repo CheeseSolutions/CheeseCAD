@@ -101,6 +101,11 @@ public sealed class Regenerator
         {
             _cache.Remove(stale);
         }
+        // Names the user gave bodies (not part of any feature, so renaming never rebuilds).
+        if (component.BodyNames is { Count: > 0 } names)
+        {
+            state = state with { Bodies = [.. state.Bodies.Select(b => names.TryGetValue(b.Id, out var name) ? b.Renamed(name) : b)] };
+        }
         return new RegenResult(state, statuses) { StatesAfter = after };
     }
 

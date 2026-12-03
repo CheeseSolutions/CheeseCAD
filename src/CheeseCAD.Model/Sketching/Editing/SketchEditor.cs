@@ -37,6 +37,8 @@ public enum SketchTool
     Dimension,
     /// <summary>Click the items for <see cref="SketchEditor.ActiveConstraint"/>; it's added as soon as they fit.</summary>
     Constrain,
+    /// <summary>Click the geometry to mirror, then (after Enter) the line to mirror about.</summary>
+    Mirror,
 }
 
 public enum ConstraintCommand
@@ -156,10 +158,11 @@ public sealed partial class SketchEditor
         get => _tool;
         set
         {
-            if (_tool is SketchTool.Dimension or SketchTool.Constrain && value != _tool)
+            if (_tool is SketchTool.Dimension or SketchTool.Constrain or SketchTool.Mirror && value != _tool)
             {
                 _selection.Clear();
             }
+            MirrorPickingLine = false;
             _tool = value;
             if (value != SketchTool.Constrain)
             {
@@ -206,6 +209,10 @@ public sealed partial class SketchEditor
         SketchTool.Constrain when ActiveConstraint is { } c => _selection.Count == 0
             ? $"{Words(c)}: click {Expectation(c)}. Esc ends."
             : $"{Words(c)}: {_selection.Count} picked — click the rest ({Expectation(c)}). Esc ends.",
+        SketchTool.Mirror when MirrorPickingLine => "Mirror: click the line or axis to mirror about. Esc ends.",
+        SketchTool.Mirror => _selection.Count == 0
+            ? "Mirror: click the geometry to mirror, then Enter and click the mirror line (or click an axis right away). Esc ends."
+            : $"Mirror: {_selection.Count} picked — click more, or Enter and then click the mirror line. Esc ends.",
         _ when Lasso => "Select (lasso): click; drag on empty space to lasso; Tab cycles overlapping items.",
         _ => "Select: click or box-select; drag to move; Tab cycles overlapping items.",
     };
@@ -286,7 +293,7 @@ public sealed partial class SketchEditor
                 _ => FilletPlan(p, null) is { } fillet ? [fillet.Arc] : [],
             };
         }
-        else if (_tool is not (SketchTool.Select or SketchTool.Dimension or SketchTool.Constrain))
+        else if (_tool is not (SketchTool.Select or SketchTool.Dimension or SketchTool.Constrain or SketchTool.Mirror))
         {
             Snap = Constrained(SnapAt(p, _clicks.Count > 0 ? _clicks[^1] : null));
             Preview = BuildPreview(Snap.Position);
@@ -313,6 +320,9 @@ public sealed partial class SketchEditor
                 return;
             case SketchTool.Constrain:
                 ConstrainClick();
+                return;
+            case SketchTool.Mirror:
+                MirrorClick();
                 return;
             case not SketchTool.Select:
                 Click(Snap ?? new SnapResult(p));

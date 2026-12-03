@@ -20,6 +20,7 @@ public sealed class MeasureTool : IPanelTool
     private readonly Action _closed;
     private readonly Grid _results = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
     private readonly List<PickId> _picks = [];
+    private readonly MeasureOverlay _overlay;
 
     public MeasureTool(DesignSession session, Viewport viewport, IEnumerable<PickId> preselection, Action closed)
     {
@@ -36,7 +37,9 @@ public sealed class MeasureTool : IPanelTool
         };
         var close = new Button { Content = "Close", MinWidth = 70, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Cancel();
-        Panel = new Border
+        _overlay = new MeasureOverlay(viewport);
+        viewport.CameraChanged += _overlay.InvalidateVisual;
+        var card = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(235, 36, 38, 42)),
             BorderBrush = Brushes.Black,
@@ -63,6 +66,8 @@ public sealed class MeasureTool : IPanelTool
                 },
             },
         };
+        // The card, over a layer that draws the measurements in the view.
+        Panel = new Panel { Children = { _overlay, card } };
         OnRebuilt();
     }
 
@@ -79,12 +84,16 @@ public sealed class MeasureTool : IPanelTool
         IReadOnlyList<(string Label, string Value)> lines;
         try
         {
-            lines = Measure.Of([.. _picks.Select(Target)]);
+            var targets = _picks.Select(Target).ToList();
+            lines = Measure.Of(targets);
+            _overlay.Graphics = Measure.Graphics(targets);
         }
         catch (Exception e) when (e is KernelException or ArgumentOutOfRangeException or IndexOutOfRangeException)
         {
             lines = [("Error", e.Message)];
+            _overlay.Graphics = [];
         }
+        _overlay.InvalidateVisual();
         if (lines.Count == 0)
         {
             lines = [("", "Nothing picked yet.")];
@@ -117,6 +126,7 @@ public sealed class MeasureTool : IPanelTool
 
     public void Cancel()
     {
+        _viewport.CameraChanged -= _overlay.InvalidateVisual;
         _viewport.HoverAt(null);
         _closed();
     }
@@ -154,5 +164,66 @@ public sealed class MeasureTool : IPanelTool
             return true;
         }
         return false;
+    }
+}
+
+/// <summary>Draws measurement lines and labels over the view (projected each frame the camera moves).</summary>
+public sealed class MeasureOverlay : Control
+{
+    private static readonly IBrush Main = new SolidColorBrush(Color.FromRgb(255, 200, 60));
+    private static readonly IBrush X = new SolidColorBrush(Color.FromRgb(235, 90, 90));
+    private static readonly IBrush Y = new SolidColorBrush(Color.FromRgb(100, 210, 100));
+    private static readonly IBrush Z = new SolidColorBrush(Color.FromRgb(100, 150, 255));
+    private static readonly IBrush Guide = new SolidColorBrush(Color.FromArgb(170, 200, 200, 200));
+    private static readonly IBrush LabelBack = new SolidColorBrush(Color.FromArgb(225, 24, 26, 30));
+    private readonly Viewport _viewport;
+
+    public MeasureOverlay(Viewport viewport)
+    {
+        _viewport = viewport;
+        IsHitTestVisible = false;
+    }
+
+    public IReadOnlyList<MeasureGraphic> Graphics { get; set; } = [];
+
+    private Point? Screen(Vec3 p) => _viewport.ToScreen(new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z));
+
+    public override void Render(DrawingContext context)
+    {
+        // The main measurement last, so it's on top.
+        foreach (var g in Graphics.OrderBy(g => g.Kind == MeasureLineKind.Main))
+        {
+            if (Screen(g.A) is not { } a || Screen(g.B) is not { } b)
+            {
+                continue;
+            }
+            var brush = g.Kind switch
+            {
+                MeasureLineKind.X => X,
+                MeasureLineKind.Y => Y,
+                MeasureLineKind.Z => Z,
+                MeasureLineKind.Guide => Guide,
+                _ => Main,
+            };
+            if (a != b)
+            {
+                var pen = new Pen(brush, g.Kind == MeasureLineKind.Main ? 2 : 1.3, g.Kind == MeasureLineKind.Guide ? DashStyle.Dash : null);
+                context.DrawLine(pen, a, b);
+                if (g.Kind == MeasureLineKind.Main)
+                {
+                    context.DrawEllipse(brush, null, a, 3.5, 3.5);
+                    context.DrawEllipse(brush, null, b, 3.5, 3.5);
+                }
+            }
+            if (g.Label is { } label)
+            {
+                var text = new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    Typeface.Default, g.Kind == MeasureLineKind.Main ? 13 : 11, brush);
+                var mid = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                var at = new Point(mid.X - text.Width / 2, mid.Y - text.Height / 2 - (a == b ? 0 : 10));
+                context.FillRectangle(LabelBack, new Rect(at.X - 4, at.Y - 1, text.Width + 8, text.Height + 2), 3);
+                context.DrawText(text, at);
+            }
+        }
     }
 }

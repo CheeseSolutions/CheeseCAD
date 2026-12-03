@@ -209,6 +209,9 @@ public sealed class SketchMode : IViewportTool, IDisposable
             case Key.Escape:
                 Editor.Cancel();
                 return true;
+            case Key.Enter when Editor.Tool == SketchTool.Mirror:
+                Editor.MirrorNext();
+                return true;
             case Key.Enter when Editor.Tool == SketchTool.Dimension:
                 Editor.PlaceDimension(null);
                 return true;
@@ -258,7 +261,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
                 Offset();
                 return true;
             case Key.M when plain:
-                Editor.Mirror();
+                Editor.BeginMirror();
                 return true;
             case Key.P when plain:
                 Editor.Tool = SketchTool.Point;
@@ -359,11 +362,15 @@ public sealed class SketchMode : IViewportTool, IDisposable
         box.LostFocus += (_, _) => CloseDimensionBox(focusViewport: false);
         _inputLayer.Children.Add(box);
         _dimensionBox = box;
-        box.AttachedToVisualTree += (_, _) =>
+        // Focus once laid out (and after the click that opened it has finished with the viewport).
+        Dispatcher.UIThread.Post(() =>
         {
-            box.Focus();
-            box.SelectAll();
-        };
+            if (_dimensionBox == box)
+            {
+                box.Focus();
+                box.SelectAll();
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void CloseDimensionBox(bool focusViewport = true)
@@ -674,6 +681,25 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
         Button Act(string icon, string label, string tip, Action action) => Ribbon.Big(icon, label, tip, click: () => Run(action));
 
+        Button MirrorButton()
+        {
+            var button = Ribbon.Big("sketch-mirror", "Mirror",
+                "Mirror (M): click the geometry, Enter, then click the line to mirror about. With the geometry and a construction line or axis already selected, it mirrors at once",
+                click: () => Run(() => Editor.BeginMirror()));
+            _toolButtons[SketchTool.Mirror] = button;
+            return button;
+        }
+
+        Control Family(string label, params (SketchTool Tool, string Icon, string Name, string Tip)[] tools)
+        {
+            var (main, control) = Ribbon.Split(label, [.. tools.Select(t => new Ribbon.Variant(t.Icon, t.Name, t.Tip, () => Run(() => Editor.Tool = t.Tool)))]);
+            foreach (var t in tools)
+            {
+                _toolButtons[t.Tool] = main;
+            }
+            return control;
+        }
+
         Button Constraint(ConstraintCommand command, string icon, string tip)
         {
             var button = Ribbon.Small(icon, $"{SketchEditor.Words(command)}: {tip}\nWith a fitting selection it's applied at once; otherwise click the items.",
@@ -697,19 +723,21 @@ public sealed class SketchMode : IViewportTool, IDisposable
                     })))),
                 Ribbon.Group("CREATE",
                     Tool(SketchTool.Line, "line", "Line", "Line chain (L): click points; Enter or Esc ends"),
-                    Tool(SketchTool.Rectangle, "rectangle", "Rectangle", "Two-point rectangle (R)"),
-                    Tool(SketchTool.CenterRectangle, "center-rectangle", "Center", "Center rectangle (Shift+R)"),
-                    Tool(SketchTool.Circle, "circle", "Circle", "Center-radius circle (C)"),
-                    Tool(SketchTool.Arc, "arc", "Arc", "Center arc, counter-clockwise (A)"),
-                    Tool(SketchTool.ThreePointArc, "three-point-arc", "3-pt arc", "Arc through three points: start, end, a point on it (Shift+A)"),
-                    Tool(SketchTool.TangentArc, "tangent-arc", "Tangent", "Tangent arc continuing a line or arc from its end"),
+                    Family("Rectangle",
+                        (SketchTool.Rectangle, "rectangle", "2-point rectangle", "Two-point rectangle: click two corners (R)"),
+                        (SketchTool.CenterRectangle, "center-rectangle", "Center rectangle", "Center rectangle: click the centre, then a corner (Shift+R)")),
+                    Tool(SketchTool.Circle, "circle", "Circle", "Center-diameter circle (C)"),
+                    Family("Arc",
+                        (SketchTool.ThreePointArc, "three-point-arc", "3-point arc", "Arc through three points: start, end, a point on it (Shift+A)"),
+                        (SketchTool.Arc, "arc", "Center point arc", "Center arc: centre, start, end, counter-clockwise (A)"),
+                        (SketchTool.TangentArc, "tangent-arc", "Tangent arc", "Tangent arc continuing a line or arc from its end")),
                     Tool(SketchTool.Point, "point", "Point", "Point (P), e.g. for hole centres")),
                 Ribbon.Group("MODIFY",
                     Tool(SketchTool.Fillet, "sketch-fillet", "Fillet", "Round the corner of two lines, then type the radius (Shift+F)"),
                     Tool(SketchTool.Trim, "trim", "Trim", "Remove the clicked piece between intersections (T)"),
                     Tool(SketchTool.Extend, "extend", "Extend", "Extend a line to the next curve (E)"),
                     Act("offset", "Offset", "Offset the selected curves (chains stay joined), then type the distance (O)", Offset),
-                    Act("sketch-mirror", "Mirror", "Mirror the selection about the selected axis or construction line (M)", () => Editor.Mirror()),
+                    MirrorButton(),
                     (_projectButton = Act("project", "Project", "Project model edges and vertices onto the sketch: click them, Esc ends", () => SetProjecting(!_projecting)))),
                 Ribbon.SmallGroup("CONSTRAINTS",
                     Constraint(ConstraintCommand.Coincident, "coincident", "two points, or a point and a curve"),
@@ -745,9 +773,10 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     private void OnEditorChanged()
     {
-        foreach (var (tool, button) in _toolButtons)
+        // Variants of a family share one button: it's active while any of them is.
+        foreach (var group in _toolButtons.GroupBy(kv => kv.Value))
         {
-            Ribbon.SetActive(button, tool == Editor.Tool && !_projecting);
+            Ribbon.SetActive(group.Key, group.Any(kv => kv.Key == Editor.Tool) && !_projecting);
         }
         foreach (var (command, button) in _constraintButtons)
         {

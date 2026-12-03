@@ -211,6 +211,37 @@ public sealed class FeatureEditingTests
     }
 
     [Fact]
+    public void Measure_graphics_draw_the_distance_and_the_box()
+    {
+        var (doc, points) = BoxWithPoints();
+        doc.Root.Add(new HoleFeature { SketchId = points.Id, Extent = ExtentKind.ThroughAll });
+        var body = Ok(doc).State.Bodies.Single();
+        var walls = body.FaceNames.Select((n, i) => (n, i)).Where(x => x.n.Contains("f4/wall")).Select(x => x.i).ToList();
+
+        var holes = Measure.Graphics([new MeasureTarget(body, TopologyKind.Face, walls[0]), new MeasureTarget(body, TopologyKind.Face, walls[1])]);
+        Assert.Equal(MeasureLineKind.Main, holes[0].Kind);
+        Assert.Contains(holes, g => g.Label == "axes 20 mm");
+
+        var box = Measure.Graphics([MeasureTarget.Whole(body)]);
+        Assert.Equal(12, box.Count);
+        Assert.Equal(["40 mm", "30 mm", "10 mm"], box.Where(g => g.Label is not null).Select(g => g.Label));
+    }
+
+    [Fact]
+    public void Renamed_bodies_keep_their_name_without_rebuilding()
+    {
+        var (doc, _) = BoxWithPoints();
+        Assert.Equal("Body1", Ok(doc).State.Bodies.Single().Name);
+
+        doc.Transact("Rename", () => doc.Root.BodyNames = new() { ["f2"] = "Lid" });
+        var result = Ok(doc);
+
+        Assert.Equal("Lid", result.State.Bodies.Single().Name);
+        Assert.All(result.Features, f => Assert.True(f.FromCache));
+        Assert.Equal("Lid", Document.FromJson(doc.ToJson()).Regenerate().State.Bodies.Single().Name);
+    }
+
+    [Fact]
     public void Picked_faces_and_edges_become_exact_named_references()
     {
         var (doc, _) = BoxWithPoints();

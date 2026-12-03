@@ -47,7 +47,8 @@ public sealed class MainWindow : Window
     private readonly Panel _toolbarHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 130, 0) };
     private SketchMode? _sketchMode;
     private readonly HandleOverlay _handles;
-    private readonly Panel _panelHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    // Fills the view (tool cards align themselves top-left; measure draws over the whole view).
+    private readonly Panel _panelHost = new();
     private IPanelTool? _panelTool;
     private readonly Settings _settings = Settings.Load();
     private readonly List<(string Menu, string Command, string Gesture)> _shortcuts = [];
@@ -430,7 +431,24 @@ public sealed class MainWindow : Window
         _viewCube.ViewRequested += _viewport.ShowView;
         _viewport.HoverChanged += hit => _hoverInfo.Text = hit is { } h ? HoverText(h) : "";
         _viewport.Clicked += OnClicked;
-        _browser.VisibilityChanged += UpdateScene;
+        _browser.VisibilityChanged += () =>
+        {
+            UpdateScene();
+            UpdateSketchDisplay();
+        };
+        _browser.SketchShownByDefault = id => !ConsumedSketches().Contains(id);
+        _browser.BodyRenamed += (id, name) => _session.Edit("Rename body", d =>
+        {
+            d.Root.BodyNames ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            d.Root.BodyNames[id] = name;
+        });
+        _browser.SketchRenamed += (id, name) => _session.Edit("Rename sketch", d =>
+        {
+            if (d.Root.Find(id) is { } feature)
+            {
+                feature.Name = name;
+            }
+        });
         _browser.BodyClicked += index =>
         {
             _selection.Clear();
@@ -919,6 +937,7 @@ public sealed class MainWindow : Window
 
     private void OnRebuilt()
     {
+        _consumed = null;
         // Indices may now point at different topology; keep only whole-body selections that still exist.
         _selection.RemoveWhere(s => s.Kind != PickKind.Body || s.Body >= _session.Bodies.Count);
         _panelTool?.OnRebuilt();
@@ -952,20 +971,30 @@ public sealed class MainWindow : Window
 
     // ---------------------------------------------------------------- sketching
 
-    /// <summary>Sketches not used by any feature yet are shown (dimmed) like in Fusion.</summary>
+    /// <summary>Sketches some other feature refers to (profile, axis, hole points, ...): hidden unless the user shows them.</summary>
+    private HashSet<string>? _consumed;
+
+    private HashSet<string> ConsumedSketches() => _consumed ??= FindConsumedSketches();
+
+    private HashSet<string> FindConsumedSketches()
+    {
+        var options = Model.Serialization.DocumentJson.Options;
+        var features = _session.Document.Root.Features;
+        var json = features.ToDictionary(f => f.Id, f => System.Text.Json.JsonSerializer.Serialize(f, options));
+        return [.. features.OfType<SketchFeature>()
+            .Where(sketch => json.Any(kv => kv.Key != sketch.Id && kv.Value.Contains($"\"{sketch.Id}\"", StringComparison.Ordinal)))
+            .Select(sketch => sketch.Id)];
+    }
+
+    /// <summary>Sketches not used by any feature yet are shown (dimmed) like in Fusion; the browser can show or hide any.</summary>
     private void UpdateSketchDisplay()
     {
         var displays = new List<SketchDisplay>();
         if (_session.Result is { } result)
         {
-            var options = Model.Serialization.DocumentJson.Options;
-            var features = _session.Document.Root.Features;
-            var json = features.ToDictionary(f => f.Id, f => System.Text.Json.JsonSerializer.Serialize(f, options));
-            foreach (var feature in features.OfType<SketchFeature>())
+            foreach (var feature in _session.Document.Root.Features.OfType<SketchFeature>())
             {
-                // Referenced by id anywhere in another feature: consumed (profile, axis, ...).
-                var consumed = json.Any(kv => kv.Key != feature.Id && kv.Value.Contains($"\"{feature.Id}\"", StringComparison.Ordinal));
-                if (consumed || feature.Id == _sketchMode?.SketchId || feature.Suppressed || !result.State.Sketches.TryGetValue(feature.Id, out var sketch))
+                if (!_browser.SketchShown(feature.Id) || feature.Id == _sketchMode?.SketchId || feature.Suppressed || !result.State.Sketches.TryGetValue(feature.Id, out var sketch))
                 {
                     continue;
                 }

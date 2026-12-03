@@ -33,6 +33,30 @@ public sealed class SketchEditorUxTests
     }
 
     [Fact]
+    public void Mirror_without_a_selection_guides_through_clicks()
+    {
+        var (_, editor) = NewSketch();
+        Line(editor, 5, 0, 5, 20);
+        Line(editor, 10, 0, 10, 20);
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 30, 30);
+
+        editor.BeginMirror();
+        Assert.Equal(SketchTool.Mirror, editor.Tool);
+        Assert.Empty(editor.Preview);
+        Click(editor, 10, 10);
+        Assert.Single(editor.Selection);
+        editor.MirrorNext();
+        Assert.True(editor.MirrorPickingLine);
+        Click(editor, 5, 10);
+
+        var lines = editor.Solution.Curves.Values.OfType<LineCurve>().ToList();
+        Assert.Equal(3, lines.Count);
+        Assert.Contains(lines, l => Math.Abs(l.Start.X) < 1e-6 && Math.Abs(l.End.X) < 1e-6);
+        Assert.Contains(editor.Feature.Constraints, c => c is SymmetricConstraint);
+    }
+
+    [Fact]
     public void One_escape_ends_a_drawing_tool_even_mid_chain()
     {
         var (_, editor) = NewSketch();
