@@ -218,6 +218,17 @@ typedef struct cc_edge_info
 CC_API int32_t cc_shape_faces_info(const cc_shape* shape, cc_face_info* infos, int32_t capacity, int32_t* count);
 CC_API int32_t cc_shape_edges_info(const cc_shape* shape, cc_edge_info* infos, int32_t capacity, int32_t* count);
 
+// Display/picking geometry: every edge (TopExp order) as a polyline. `starts` gets
+// edge_count + 1 offsets into the point list (edge i uses points starts[i]..starts[i+1]-1;
+// degenerate edges have none). Call with capacities 0 to get the counts.
+CC_API int32_t cc_edge_polylines(const cc_shape* shape, double linear_deflection, double angular_deflection,
+                                 float* points, int32_t point_capacity, int32_t* point_count, int32_t* starts,
+                                 int32_t edge_capacity, int32_t* edge_count);
+
+// Vertex positions (TopExp order), xyz each. Call with capacity 0 to get the count.
+CC_API int32_t cc_shape_vertices(const cc_shape* shape, double* xyz, int32_t capacity, int32_t* count);
+
+
 #ifdef __cplusplus
 }
 #endif

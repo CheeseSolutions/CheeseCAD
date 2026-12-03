@@ -55,11 +55,23 @@ dotnet run --project src/CheeseCAD.Cli -- help
 The native shims (`native/build/lib/*.so`) must be built before the .NET projects;
 the build copies them next to every assembly that needs them.
 
-The app currently shows a design passed on the command line and reloads it when the
-file changes (the full modelling UI comes in M3–M5).
+The app opens `.cheese` files (command line or File ▸ Open), shows the model with its
+parameters, sketches and timeline, and reloads the file when a script rewrites it.
+Parameters can be edited in place (undoable); modelling tools come with M4–M5.
 
-Viewport (Fusion-like): middle-drag pans, Shift+middle-drag or right-drag orbits,
-wheel zooms. The left button is reserved for selection.
+Viewport (Fusion-like):
+
+| Action | Mouse / key |
+|---|---|
+| Select face / edge / vertex | left click (Ctrl/Shift adds), Esc clears |
+| Pan | middle drag |
+| Orbit | right drag, or Shift + middle drag |
+| Zoom at cursor | wheel |
+| Fit all | double middle click, or F |
+| Home / standard views | view cube, H, 1–6 (front, back, left, right, top, bottom) |
+
+Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
+switches the projection.
 
 ## Licence
 

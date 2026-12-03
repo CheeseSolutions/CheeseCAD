@@ -126,4 +126,21 @@ public sealed class ShapeTests : IDisposable
 
     private static Vec3 Vertex(Mesh mesh, uint i) =>
         new(mesh.Positions[3 * i], mesh.Positions[3 * i + 1], mesh.Positions[3 * i + 2]);
+
+    [Fact]
+    public void Display_edges_and_vertices_follow_topology_order()
+    {
+        using var box = Shape.Box(Vec3.Zero, 10, 20, 30);
+        using var cylinder = Shape.Cylinder(Vec3.Zero, Vec3.UnitZ, 5, 10);
+
+        var lines = box.EdgePolylines();
+        var round = cylinder.EdgePolylines();
+
+        Assert.Equal(12, lines.EdgeCount);
+        Assert.All(Enumerable.Range(0, 12), i => Assert.Equal(2, lines.Starts[i + 1] - lines.Starts[i]));
+        Assert.Equal(8, box.Vertices().Length);
+        Assert.Contains(new Vec3(10, 20, 30), box.Vertices());
+        // Circles are sampled finely; the seam is a straight 2-point line.
+        Assert.True(round.Starts.Zip(round.Starts.Skip(1), (a, b) => b - a).Max() > 10);
+    }
 }

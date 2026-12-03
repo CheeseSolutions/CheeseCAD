@@ -211,6 +211,35 @@ public sealed class Shape : IDisposable
     }
 
     /// <summary>All edges with their geometry and adjacent faces, in index order.</summary>
+    /// <summary>
+    /// Every edge as a polyline, for display and picking. Edge indices match
+    /// <see cref="Edges"/>.
+    /// </summary>
+    public unsafe EdgePolylines EdgePolylines(double linearDeflection = 0.05, double angularDeflection = 0.3)
+    {
+        OcctNative.Check(OcctNative.EdgePolylines(_handle, linearDeflection, angularDeflection, null, 0, out var pointCount, null, 0, out var edgeCount));
+        var points = new float[pointCount * 3];
+        var starts = new int[edgeCount + 1];
+        fixed (float* p = points)
+        fixed (int* s = starts)
+        {
+            OcctNative.Check(OcctNative.EdgePolylines(_handle, linearDeflection, angularDeflection, p, pointCount, out _, s, edgeCount, out _));
+        }
+        return new EdgePolylines(points, starts);
+    }
+
+    /// <summary>Positions of all vertices (TopExp order).</summary>
+    public unsafe Vec3[] Vertices()
+    {
+        OcctNative.Check(OcctNative.Vertices(_handle, null, 0, out var count));
+        var xyz = new double[count * 3];
+        fixed (double* p = xyz)
+        {
+            OcctNative.Check(OcctNative.Vertices(_handle, p, count, out _));
+        }
+        return [.. Enumerable.Range(0, count).Select(i => new Vec3(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]))];
+    }
+
     public unsafe IReadOnlyList<EdgeInfo> Edges()
     {
         OcctNative.Check(OcctNative.EdgesInfo(_handle, null, 0, out var count));

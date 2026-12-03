@@ -2,6 +2,7 @@
 #include "internal.h"
 
 #include <BRepAdaptor_Curve.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
@@ -168,3 +169,55 @@ int32_t cc_shape_edges_info(const cc_shape* shape, cc_edge_info* infos, int32_t 
 }
 
 }  // extern "C"
+
+int32_t cc_edge_polylines(const cc_shape* shape, double linear_deflection, double angular_deflection, float* points,
+                          int32_t point_capacity, int32_t* point_count, int32_t* starts, int32_t edge_capacity,
+                          int32_t* edge_count)
+{
+    CC_REQUIRE(shape && point_count && edge_count);
+    CC_REQUIRE(linear_deflection > 0 && angular_deflection > 0);
+    return guarded([&]() -> int32_t {
+        TopTools_IndexedMapOfShape edges;
+        TopExp::MapShapes(shape->shape, TopAbs_EDGE, edges);
+        std::vector<float> xyz;
+        std::vector<int32_t> offsets {0};
+        for (int i = 1; i <= edges.Extent(); ++i) {
+            const TopoDS_Edge& edge = TopoDS::Edge(edges(i));
+            if (!BRep_Tool::Degenerated(edge) && BRep_Tool::IsGeometric(edge)) {
+                BRepAdaptor_Curve curve(edge);
+                GCPnts_TangentialDeflection sampler(curve, angular_deflection, linear_deflection, 2);
+                for (int k = 1; k <= sampler.NbPoints(); ++k) {
+                    const gp_Pnt p = sampler.Value(k);
+                    xyz.insert(xyz.end(),
+                               {static_cast<float>(p.X()), static_cast<float>(p.Y()), static_cast<float>(p.Z())});
+                }
+            }
+            offsets.push_back(static_cast<int32_t>(xyz.size() / 3));
+        }
+        *point_count = static_cast<int32_t>(xyz.size() / 3);
+        *edge_count = edges.Extent();
+        if (points && point_capacity >= *point_count) {
+            std::copy(xyz.begin(), xyz.end(), points);
+        }
+        if (starts && edge_capacity >= *edge_count) {
+            std::copy(offsets.begin(), offsets.end(), starts);
+        }
+        return CC_OK;
+    });
+}
+
+int32_t cc_shape_vertices(const cc_shape* shape, double* xyz, int32_t capacity, int32_t* count)
+{
+    CC_REQUIRE(shape && count);
+    return guarded([&]() -> int32_t {
+        TopTools_IndexedMapOfShape vertices;
+        TopExp::MapShapes(shape->shape, TopAbs_VERTEX, vertices);
+        *count = vertices.Extent();
+        if (xyz && capacity >= *count) {
+            for (int i = 1; i <= vertices.Extent(); ++i) {
+                cc::store(BRep_Tool::Pnt(TopoDS::Vertex(vertices(i))).XYZ(), xyz + 3 * (i - 1));
+            }
+        }
+        return CC_OK;
+    });
+}

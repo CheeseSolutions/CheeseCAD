@@ -29,7 +29,8 @@ src/
   CheeseCAD.Sketch/     Sketch entities, constraints, solver bridge, profile detection
   CheeseCAD.Model/      Document, components, parameters, timeline, features, regeneration, undo
   CheeseCAD.Api/        Public, stable, typed scripting facade
-  CheeseCAD.Rendering/  GL renderer, camera, tessellation cache, picking
+  CheeseCAD.Rendering/  GL renderer (faces, screen-space edges, CPU silhouettes),
+                        orbit camera, ID-buffer picking
   CheeseCAD.App/        Avalonia application shell and workspaces
   CheeseCAD.Cli/        Headless: run scripts, regenerate documents, export
 tests/                  One test project per library

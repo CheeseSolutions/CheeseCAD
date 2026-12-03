@@ -1,33 +1,51 @@
 using System.Numerics;
 using Avalonia;
 using Avalonia.Input;
-using Avalonia.OpenGL;
 using Avalonia.Media;
+using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
 using Avalonia.Rendering;
+using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Rendering;
 using Silk.NET.OpenGL;
 
 namespace CheeseCAD.App;
 
+public enum StandardView
+{
+    Home,
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
 /// <summary>
-/// 3D viewport: an Avalonia GL control hosting <see cref="MeshRenderer"/>.
-/// Mouse (Fusion-like): middle-drag pans, Shift+middle-drag orbits, right-drag
-/// orbits, wheel zooms. Left button is reserved for selection.
+/// 3D viewport hosting the <see cref="SceneRenderer"/>.
+/// Mouse (Fusion-like): left click selects (Ctrl/Shift toggles), middle-drag pans,
+/// Shift+middle-drag or right-drag orbits, wheel zooms at the cursor, double-middle-click fits.
 /// </summary>
 public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 {
-    private readonly OrbitCamera _camera = new();
-    private MeshRenderer? _renderer;
-    private Mesh? _pendingMesh;
+    private const int PickRadius = 7;
+
+    private SceneRenderer? _renderer;
+    private IReadOnlyList<SceneBody>? _pendingScene;
+    private Box3? _sceneBounds;
+    private Highlights _highlights = Highlights.None;
     private Point _lastPointer;
+    private Point _pressPosition;
     private DragMode _drag;
+    private bool _leftDown;
+    private Point? _hoverRequest;
+    private (Point Position, KeyModifiers Modifiers)? _clickRequest;
+    private PickId? _hover;
+    private IDisposable? _animation;
 
     private enum DragMode { None, Orbit, Pan }
-
-    /// <summary>Raised once GL is up, with a description of the GL implementation.</summary>
-    public event Action<string>? GlReady;
 
     public Viewport()
     {
@@ -38,20 +56,144 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
             float.TryParse(yaw, System.Globalization.CultureInfo.InvariantCulture, out var y) &&
             float.TryParse(pitch, System.Globalization.CultureInfo.InvariantCulture, out var p))
         {
-            _camera.Yaw = y * MathF.PI / 180;
-            _camera.Pitch = p * MathF.PI / 180;
+            Camera.Yaw = y * MathF.PI / 180;
+            Camera.Pitch = p * MathF.PI / 180;
         }
     }
 
-    public void ShowMesh(Mesh mesh, bool keepCamera = false)
+    public OrbitCamera Camera { get; } = new();
+
+    public PickFilter Filter { get; set; } = PickFilter.All;
+
+    /// <summary>Raised once GL is up, with a description of the GL implementation.</summary>
+    public event Action<string>? GlReady;
+
+    /// <summary>The element under the cursor changed (null: nothing).</summary>
+    public event Action<PickId?>? HoverChanged;
+
+    /// <summary>Left click; the element hit (or null) and the modifier keys.</summary>
+    public event Action<PickId?, KeyModifiers>? Clicked;
+
+    /// <summary>The camera moved (for the view cube).</summary>
+    public event Action? CameraChanged;
+
+    public bool ShowGrid
     {
-        _pendingMesh = mesh;
-        if (!keepCamera)
+        get => _renderer?.ShowGrid ?? true;
+        set
         {
-            FitToMesh(mesh);
+            if (_renderer is not null)
+            {
+                _renderer.ShowGrid = value;
+                RequestNextFrameRendering();
+            }
+        }
+    }
+
+    public void SetScene(IReadOnlyList<SceneBody> bodies, bool fit)
+    {
+        _pendingScene = bodies;
+        _sceneBounds = bodies.Count == 0 ? null : bodies.Select(b => b.Geometry.Bounds).Aggregate((a, b) => a.Union(b));
+        if (fit)
+        {
+            FitAll(animate: false);
         }
         RequestNextFrameRendering();
     }
+
+    public void SetHighlights(Highlights highlights)
+    {
+        _highlights = highlights;
+        RequestNextFrameRendering();
+    }
+
+    public void SetOrthographic(bool orthographic)
+    {
+        Camera.Orthographic = orthographic;
+        Changed();
+    }
+
+    // ---------------------------------------------------------------- views
+
+    public void FitAll(bool animate = true)
+    {
+        if (_sceneBounds is not { } b)
+        {
+            return;
+        }
+        var center = new Vector3((float)(b.Min.X + b.Max.X) / 2, (float)(b.Min.Y + b.Max.Y) / 2, (float)(b.Min.Z + b.Max.Z) / 2);
+        var radius = (float)(b.Max - b.Min).Length / 2;
+        var target = new OrbitCamera { FieldOfView = Camera.FieldOfView };
+        target.Fit(center, radius);
+        AnimateTo(Camera.Yaw, Camera.Pitch, target.Target, target.Distance, animate);
+    }
+
+    public void ShowView(StandardView view)
+    {
+        const float Up = OrbitCamera.MaxPitch;
+        var (yaw, pitch) = view switch
+        {
+            StandardView.Front => (-90f, 0f),
+            StandardView.Back => (90f, 0f),
+            StandardView.Right => (0f, 0f),
+            StandardView.Left => (180f, 0f),
+            StandardView.Top => (-90f, Up * 180 / MathF.PI),
+            StandardView.Bottom => (-90f, -Up * 180 / MathF.PI),
+            _ => (-45f, 30f),
+        };
+        if (view == StandardView.Home && _sceneBounds is { } b)
+        {
+            var center = new Vector3((float)(b.Min.X + b.Max.X) / 2, (float)(b.Min.Y + b.Max.Y) / 2, (float)(b.Min.Z + b.Max.Z) / 2);
+            var fit = new OrbitCamera { FieldOfView = Camera.FieldOfView };
+            fit.Fit(center, (float)(b.Max - b.Min).Length / 2);
+            AnimateTo(yaw * MathF.PI / 180, pitch * MathF.PI / 180, fit.Target, fit.Distance, true);
+            return;
+        }
+        AnimateTo(yaw * MathF.PI / 180, pitch * MathF.PI / 180, Camera.Target, Camera.Distance, true);
+    }
+
+    private void AnimateTo(float yaw, float pitch, Vector3 target, float distance, bool animate)
+    {
+        _animation?.Dispose();
+        var (y0, p0, t0, d0) = (Camera.Yaw, Camera.Pitch, Camera.Target, Camera.Distance);
+        // Turn the short way round.
+        var dy = MathF.IEEERemainder(yaw - y0, 2 * MathF.PI);
+        if (!animate)
+        {
+            (Camera.Yaw, Camera.Pitch, Camera.Target, Camera.Distance) = (y0 + dy, pitch, target, distance);
+            Changed();
+            return;
+        }
+        var start = DateTime.UtcNow;
+        const double Duration = 0.3;
+        _animation = DispatcherTimer.Run(() =>
+        {
+            var t = (float)Math.Min((DateTime.UtcNow - start).TotalSeconds / Duration, 1);
+            var s = t * t * (3 - 2 * t);
+            Camera.Yaw = y0 + dy * s;
+            Camera.Pitch = p0 + (pitch - p0) * s;
+            Camera.Target = Vector3.Lerp(t0, target, s);
+            Camera.Distance = d0 + (distance - d0) * s;
+            Changed();
+            return t < 1;
+        }, TimeSpan.FromMilliseconds(15));
+    }
+
+    private void Changed()
+    {
+        CameraChanged?.Invoke();
+        RequestNextFrameRendering();
+    }
+
+    /// <summary>Picks at a viewport point as if clicked (and hovers it), e.g. for scripted screenshots.</summary>
+    public void SimulateClick(Point at, KeyModifiers modifiers)
+    {
+        _clickRequest = (at, modifiers);
+        _hoverRequest = at;
+        RequestNextFrameRendering();
+    }
+
+    // ---------------------------------------------------------------- GL
 
     // The GL surface isn't drawn through Avalonia's scene, so the default hit test
     // finds nothing there and pointer events would never reach this control.
@@ -62,7 +204,7 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
     protected override void OnOpenGlInit(GlInterface gl)
     {
         var silk = GL.GetApi(gl.GetProcAddress);
-        _renderer = new MeshRenderer(silk);
+        _renderer = new SceneRenderer(silk);
         GlReady?.Invoke($"{_renderer.Renderer} · {_renderer.Version}");
     }
 
@@ -72,36 +214,73 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         _renderer = null;
     }
 
+    private double Scaling => Avalonia.Controls.TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+
     protected override void OnOpenGlRender(GlInterface gl, int fb)
     {
         if (_renderer is null)
         {
             return;
         }
-        if (_pendingMesh is { } mesh)
+        if (_pendingScene is { } scene)
         {
-            _renderer.Upload(mesh);
-            _pendingMesh = null;
+            _renderer.SetScene(scene);
+            _pendingScene = null;
         }
-        var scaling = Avalonia.Controls.TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        var scaling = Scaling;
+        _renderer.PixelScale = (float)scaling;
         var width = (int)(Bounds.Width * scaling);
         var height = (int)(Bounds.Height * scaling);
-        _renderer.Render(fb, width, height, _camera);
+
+        if (_hoverRequest is { } hoverAt)
+        {
+            _hoverRequest = null;
+            var hit = Pick(hoverAt, width, height, scaling);
+            if (hit != _hover)
+            {
+                _hover = hit;
+                _highlights = _highlights with { Hover = hit };
+                Dispatcher.UIThread.Post(() => HoverChanged?.Invoke(hit));
+            }
+        }
+        if (_clickRequest is { } click)
+        {
+            _clickRequest = null;
+            var hit = Pick(click.Position, width, height, scaling);
+            Dispatcher.UIThread.Post(() => Clicked?.Invoke(hit, click.Modifiers));
+        }
+
+        _renderer.Render(fb, width, height, Camera, _highlights);
     }
+
+    private PickId? Pick(Point at, int width, int height, double scaling) =>
+        _renderer!.Pick(width, height, Camera, (int)(at.X * scaling), (int)(at.Y * scaling), (int)(PickRadius * scaling), Filter);
+
+    // ---------------------------------------------------------------- input
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        var props = e.GetCurrentPoint(this).Properties;
+        var point = e.GetCurrentPoint(this);
+        var props = point.Properties;
+        _lastPointer = _pressPosition = e.GetPosition(this);
+        if (props.IsMiddleButtonPressed && e.ClickCount == 2)
+        {
+            FitAll();
+            e.Handled = true;
+            return;
+        }
         _drag = props.IsMiddleButtonPressed
             ? (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragMode.Orbit : DragMode.Pan)
             : props.IsRightButtonPressed ? DragMode.Orbit
             : DragMode.None;
-        _lastPointer = e.GetPosition(this);
+        _leftDown = props.IsLeftButtonPressed;
         if (_drag != DragMode.None)
         {
+            _animation?.Dispose();
             e.Pointer.Capture(this);
-            e.Handled = true;
         }
+        Focus();
+        e.Handled = true;
         base.OnPointerPressed(e);
     }
 
@@ -114,11 +293,15 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
         switch (_drag)
         {
             case DragMode.Orbit:
-                _camera.Orbit((float)(-delta.X / size * Math.PI), (float)(delta.Y / size * Math.PI));
-                RequestNextFrameRendering();
+                Camera.Orbit((float)(-delta.X / size * Math.PI), (float)(delta.Y / size * Math.PI));
+                Changed();
                 break;
             case DragMode.Pan:
-                _camera.Pan((float)(delta.X / size), (float)(delta.Y / size));
+                Camera.Pan((float)(delta.X / size), (float)(delta.Y / size));
+                Changed();
+                break;
+            default:
+                _hoverRequest = position;
                 RequestNextFrameRendering();
                 break;
         }
@@ -127,32 +310,44 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        var position = e.GetPosition(this);
+        if (_leftDown && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            var moved = position - _pressPosition;
+            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 5)
+            {
+                _clickRequest = (position, e.KeyModifiers);
+                RequestNextFrameRendering();
+            }
+        }
+        _leftDown = false;
         _drag = DragMode.None;
         e.Pointer.Capture(null);
         base.OnPointerReleased(e);
     }
 
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    protected override void OnPointerExited(PointerEventArgs e)
     {
-        _camera.Zoom(MathF.Pow(0.85f, (float)e.Delta.Y));
-        RequestNextFrameRendering();
-        e.Handled = true;
-        base.OnPointerWheelChanged(e);
+        if (_hover is not null)
+        {
+            _hover = null;
+            _highlights = _highlights with { Hover = null };
+            HoverChanged?.Invoke(null);
+            RequestNextFrameRendering();
+        }
+        base.OnPointerExited(e);
     }
 
-    private void FitToMesh(Mesh mesh)
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        var min = new Vector3(float.MaxValue);
-        var max = new Vector3(float.MinValue);
-        for (var i = 0; i < mesh.VertexCount; i++)
-        {
-            var p = new Vector3(mesh.Positions[3 * i], mesh.Positions[3 * i + 1], mesh.Positions[3 * i + 2]);
-            min = Vector3.Min(min, p);
-            max = Vector3.Max(max, p);
-        }
-        if (mesh.VertexCount > 0)
-        {
-            _camera.Fit((min + max) / 2, Vector3.Distance(min, max) / 2);
-        }
+        _animation?.Dispose();
+        var p = e.GetPosition(this);
+        var (w, h) = (Math.Max(Bounds.Width, 1), Math.Max(Bounds.Height, 1));
+        var ndcX = (float)(p.X / w * 2 - 1);
+        var ndcY = (float)(1 - p.Y / h * 2);
+        Camera.ZoomAt(MathF.Pow(0.85f, (float)e.Delta.Y), ndcX, ndcY, (float)(w / h));
+        Changed();
+        e.Handled = true;
+        base.OnPointerWheelChanged(e);
     }
 }

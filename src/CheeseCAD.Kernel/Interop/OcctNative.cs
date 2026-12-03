@@ -157,6 +157,13 @@ internal static partial class OcctNative
     [LibraryImport(Library, EntryPoint = "cc_shape_edges_info")]
     public static unsafe partial int EdgesInfo(ShapeHandle shape, NativeEdgeInfo* infos, int capacity, out int count);
 
+    [LibraryImport(Library, EntryPoint = "cc_edge_polylines")]
+    public static unsafe partial int EdgePolylines(ShapeHandle shape, double linearDeflection, double angularDeflection,
+        float* points, int pointCapacity, out int pointCount, int* starts, int edgeCapacity, out int edgeCount);
+
+    [LibraryImport(Library, EntryPoint = "cc_shape_vertices")]
+    public static unsafe partial int Vertices(ShapeHandle shape, double* xyz, int capacity, out int count);
+
     /// <summary>Throws a <see cref="KernelException"/> if <paramref name="status"/> is an error.</summary>
     public static void Check(int status)
     {

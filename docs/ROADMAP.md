@@ -54,7 +54,7 @@ rough outline made exact by constraints and parameter-bound dimensions (0 DOF), 
 constrained/unconstrained status (needed for M4 colouring), driven (reference)
 dimensions.
 
-## M3 — Viewer application shell
+## M3 — Viewer application shell ✅ (2026-12-03)
 
 - Docked panels: viewport, browser tree, timeline strip, properties, parameters.
 - Renderer: shaded, edges, silhouettes, per-body GPU buffers, background
@@ -64,6 +64,16 @@ dimensions.
   selection filters.
 - Open/save `.cheese`; auto-reload when an external script changes (live code-CAD
   loop).
+
+Result: browser (bodies with visibility, sketches with DOF, planes), editable and
+undoable parameter table, selection properties with topological names and quick
+measurements, timeline strip (status colours, suppress/delete), view cube and
+standard views, perspective/orthographic, grid, ID-buffer picking with vertex > edge
+> face priority, Fusion-like mouse. Rebuilds and tessellation run on worker threads;
+unchanged bodies keep their GPU buffers. Deviations: panels use a fixed layout with
+splitters instead of Dock.Avalonia (real docking when there are more panels to
+arrange), the mouse scheme isn't configurable yet, and the selection is cleared on
+rebuilds that change topology (re-resolving it by face names comes with M5).
 
 ## M4 — Interactive sketcher
 
