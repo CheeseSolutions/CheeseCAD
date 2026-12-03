@@ -39,7 +39,7 @@ the CLI doesn't need to host Roslyn yet; in-app scripting (Roslyn) stays in M6.
 Not done yet: cached BREP results inside `.cheese` (regeneration is fast enough so
 far), STEP export with per-body names.
 
-## M2 — Constraint sketcher core (headless)
+## M2 — Constraint sketcher core (headless) ✅ (2026-12-03)
 
 - Constraints: coincident, horizontal/vertical, parallel, perpendicular, tangent,
   equal, midpoint, symmetric, point-on-curve, fix, distance/dx/dy,
@@ -47,6 +47,12 @@ far), STEP export with per-body names.
 - Degrees-of-freedom count; over-constrained/conflicting constraint reporting;
   drag-solve API.
 - Dimensions bound to parameters; stable sketch entity ids feed topological naming.
+
+Result: all of the above, plus concentric and sketch points; `examples/bracket` is a
+rough outline made exact by constraints and parameter-bound dimensions (0 DOF), and
+`cheese info` reports each sketch's freedom. Decisions in ADR 0007. Not yet: per-entity
+constrained/unconstrained status (needed for M4 colouring), driven (reference)
+dimensions.
 
 ## M3 — Viewer application shell
 

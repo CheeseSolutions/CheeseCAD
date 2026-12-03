@@ -131,4 +131,79 @@ public sealed class DesignTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Rough_sketch_made_exact_by_constraints_and_parameter_dimensions()
+    {
+        var d = new Design();
+        var w = d.Parameter("w", 30.Mm());
+        Sketch? sketch = null;
+        var profile = d.Sketch(Plane.XY, s =>
+        {
+            sketch = s;
+            var l = s.Polygon((1, -1), (28, 2), (14, 17));
+            s.Coincident(l[0].Start, s.Origin);
+            s.Horizontal(l[0]);
+            s.Length(l[0], w);
+            s.Equal(l[0], l[1]);
+            s.Equal(l[1], l[2]);
+        });
+        d.Extrude(profile, 1);
+
+        var result = d.Build();
+
+        Assert.Equal(0, result.SketchStatus(sketch!).DegreesOfFreedom);
+        Assert.Equal(Math.Sqrt(3) / 4 * 30 * 30, result.Bodies.Single().Volume, 1e-6);
+        var bigger = d.Build(parameterOverrides: new Dictionary<string, Expr> { ["w"] = "40 mm" });
+        Assert.Equal(Math.Sqrt(3) / 4 * 40 * 40, bigger.Bodies.Single().Volume, 1e-6);
+    }
+
+    [Fact]
+    public void Shape_helpers_come_with_their_constraints()
+    {
+        var d = new Design();
+        Sketch? sketch = null;
+        d.Extrude(d.Sketch(Plane.XY, s =>
+        {
+            sketch = s;
+            var r = s.RoundedRectangle(0, 0, 40, 20, 5);
+            // Pin it down: corner position, size and radius.
+            s.Radius(r.Corners[0], 5);
+            s.Length(r.Bottom, 30);
+            s.Length(r.Left, 10);
+            s.HorizontalDistance(s.Origin, r.Left.Start, 0);
+            s.VerticalDistance(s.Origin, r.Bottom.Start, 0);
+        }), 1);
+
+        var result = d.Build();
+
+        Assert.Equal(0, result.SketchStatus(sketch!).DegreesOfFreedom);
+        Assert.Equal(40 * 20 - (4 - Math.PI) * 25, result.Bodies.Single().Volume, 1e-6);
+    }
+
+    [Fact]
+    public void Conflicting_constraints_fail_the_sketch()
+    {
+        var d = new Design();
+        var profile = d.Sketch(Plane.XY, s =>
+        {
+            var r = s.Rectangle(0, 0, 10, 10);
+            s.Length(r.Bottom, 10);
+            s.Length(r.Top, 12);
+        });
+        d.Extrude(profile, 1);
+
+        var e = Assert.Throws<DesignException>(() => d.Build());
+        Assert.Contains("over-constrained", e.Message);
+    }
+
+    [Fact]
+    public void Constraints_across_sketches_are_rejected()
+    {
+        var d = new Design();
+        SketchLineRef? first = null;
+        d.Sketch(Plane.XY, s => first = s.Line(0, 0, 1, 0));
+
+        Assert.Throws<ArgumentException>(() => d.Sketch(Plane.XY, s => s.Horizontal(first!)));
+    }
 }

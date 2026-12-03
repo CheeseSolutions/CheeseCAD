@@ -56,20 +56,50 @@ internal static partial class GcsNative
     [LibraryImport(Library, EntryPoint = "cc_gcs_perpendicular")]
     public static partial int Perpendicular(SystemHandle system, int l1, int l2, int tag);
 
-    [LibraryImport(Library, EntryPoint = "cc_gcs_equal_length")]
-    public static partial int EqualLength(SystemHandle system, int l1, int l2, int tag);
+    [LibraryImport(Library, EntryPoint = "cc_gcs_add_arc")]
+    public static partial int AddArc(SystemHandle system, int center, int start, int end, int radiusParam, int startAngleParam, int endAngleParam);
 
-    [LibraryImport(Library, EntryPoint = "cc_gcs_point_on_line")]
-    public static partial int PointOnLine(SystemHandle system, int p, int line, int tag);
+    [LibraryImport(Library, EntryPoint = "cc_gcs_horizontal_points")]
+    public static partial int HorizontalPoints(SystemHandle system, int p1, int p2, int tag);
 
-    [LibraryImport(Library, EntryPoint = "cc_gcs_point_on_circle")]
-    public static partial int PointOnCircle(SystemHandle system, int p, int circle, int tag);
+    [LibraryImport(Library, EntryPoint = "cc_gcs_vertical_points")]
+    public static partial int VerticalPoints(SystemHandle system, int p1, int p2, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_equal")]
+    public static partial int Equal(SystemHandle system, int kind1, int id1, int kind2, int id2, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_tangent")]
+    public static partial int Tangent(SystemHandle system, int kind1, int id1, int kind2, int id2, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_tangent_at_point")]
+    public static partial int TangentAtPoint(SystemHandle system, int kind1, int id1, int kind2, int id2, int p, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_point_on_curve")]
+    public static partial int PointOnCurve(SystemHandle system, int p, int kind, int id, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_midpoint")]
+    public static partial int Midpoint(SystemHandle system, int p, int line, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_symmetric_line")]
+    public static partial int SymmetricLine(SystemHandle system, int p1, int p2, int line, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_symmetric_point")]
+    public static partial int SymmetricPoint(SystemHandle system, int p1, int p2, int center, int tag);
 
     [LibraryImport(Library, EntryPoint = "cc_gcs_distance")]
     public static partial int Distance(SystemHandle system, int p1, int p2, int valueParam, int tag);
 
+    [LibraryImport(Library, EntryPoint = "cc_gcs_point_line_distance")]
+    public static partial int PointLineDistance(SystemHandle system, int p, int line, int valueParam, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_difference")]
+    public static partial int Difference(SystemHandle system, int param1, int param2, int valueParam, int tag);
+
     [LibraryImport(Library, EntryPoint = "cc_gcs_radius")]
-    public static partial int Radius(SystemHandle system, int circle, int valueParam, int tag);
+    public static partial int Radius(SystemHandle system, int kind, int id, int valueParam, int tag);
+
+    [LibraryImport(Library, EntryPoint = "cc_gcs_diameter")]
+    public static partial int Diameter(SystemHandle system, int kind, int id, int valueParam, int tag);
 
     [LibraryImport(Library, EntryPoint = "cc_gcs_angle")]
     public static partial int Angle(SystemHandle system, int l1, int l2, int valueParam, int tag);

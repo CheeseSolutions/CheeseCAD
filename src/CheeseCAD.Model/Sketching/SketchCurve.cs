@@ -20,6 +20,11 @@ public sealed record LineCurve(Vec2 Start, Vec2 End) : SketchCurve
     }
 }
 
+public sealed record PointCurve(Vec2 Position) : SketchCurve
+{
+    public override Shape ToEdge(Plane3 plane) => throw new ModelException("A sketch point has no edge.");
+}
+
 public sealed record CircleCurve(Vec2 Center, double Radius) : SketchCurve
 {
     public override Shape ToEdge(Plane3 plane)

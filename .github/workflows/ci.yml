@@ -35,3 +35,4 @@ jobs:
         run: |
           dotnet run enclosure.cs
           dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheese -o out/big.3mf -p pcb_w=80mm
+          cd ../bracket && dotnet run bracket.cs

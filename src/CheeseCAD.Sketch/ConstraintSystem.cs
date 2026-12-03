@@ -12,6 +12,26 @@ public readonly record struct SolverLine(int Id, SolverPoint P1, SolverPoint P2)
 
 public readonly record struct SolverCircle(int Id, SolverPoint Center, Param Radius);
 
+/// <summary>Counter-clockwise arc from <see cref="Start"/> to <see cref="End"/>.</summary>
+public readonly record struct SolverArc(int Id, SolverPoint Center, SolverPoint Start, SolverPoint End, Param Radius, Param StartAngle, Param EndAngle);
+
+public enum CurveKind
+{
+    Line = 0,
+    Circle = 1,
+    Arc = 2,
+}
+
+/// <summary>Any solver curve, for constraints that accept lines, circles and arcs.</summary>
+public readonly record struct SolverCurve(CurveKind Kind, int Id)
+{
+    public static implicit operator SolverCurve(SolverLine line) => new(CurveKind.Line, line.Id);
+
+    public static implicit operator SolverCurve(SolverCircle circle) => new(CurveKind.Circle, circle.Id);
+
+    public static implicit operator SolverCurve(SolverArc arc) => new(CurveKind.Arc, arc.Id);
+}
+
 /// <summary>Outcome of <see cref="ConstraintSystem.Solve"/>.</summary>
 public enum SolveStatus
 {
@@ -86,6 +106,28 @@ public sealed class ConstraintSystem : IDisposable
         return new SolverCircle(GcsNative.Check(GcsNative.AddCircle(_handle, center.Id, r.Index)), center, r);
     }
 
+    /// <summary>
+    /// Adds an arc whose start and end points are kept on the circle at the given
+    /// angles. Initial angles and radius are taken from the current point positions.
+    /// </summary>
+    public SolverArc AddArc(SolverPoint center, SolverPoint start, SolverPoint end)
+    {
+        var (cx, cy) = Position(center);
+        var (sx, sy) = Position(start);
+        var (ex, ey) = Position(end);
+        var a0 = Math.Atan2(sy - cy, sx - cx);
+        var a1 = Math.Atan2(ey - cy, ex - cx);
+        if (a1 <= a0)
+        {
+            a1 += 2 * Math.PI;
+        }
+        var r = AddParam(Math.Sqrt((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy)));
+        var pa0 = AddParam(a0);
+        var pa1 = AddParam(a1);
+        var id = GcsNative.Check(GcsNative.AddArc(_handle, center.Id, start.Id, end.Id, r.Index, pa0.Index, pa1.Index));
+        return new SolverArc(id, center, start, end, r, pa0, pa1);
+    }
+
     // ---------------------------------------------------------------- constraints
     // `tag` identifies the constraint in conflict/redundancy reports and for removal; must be > 0.
 
@@ -99,17 +141,61 @@ public sealed class ConstraintSystem : IDisposable
 
     public void Perpendicular(SolverLine a, SolverLine b, int tag) => GcsNative.Check(GcsNative.Perpendicular(_handle, a.Id, b.Id, tag));
 
-    public void EqualLength(SolverLine a, SolverLine b, int tag) => GcsNative.Check(GcsNative.EqualLength(_handle, a.Id, b.Id, tag));
+    /// <summary>Two points on a horizontal line.</summary>
+    public void Horizontal(SolverPoint a, SolverPoint b, int tag) => GcsNative.Check(GcsNative.HorizontalPoints(_handle, a.Id, b.Id, tag));
 
-    public void PointOnLine(SolverPoint p, SolverLine line, int tag) => GcsNative.Check(GcsNative.PointOnLine(_handle, p.Id, line.Id, tag));
+    /// <summary>Two points on a vertical line.</summary>
+    public void Vertical(SolverPoint a, SolverPoint b, int tag) => GcsNative.Check(GcsNative.VerticalPoints(_handle, a.Id, b.Id, tag));
 
-    public void PointOnCircle(SolverPoint p, SolverCircle circle, int tag) => GcsNative.Check(GcsNative.PointOnCircle(_handle, p.Id, circle.Id, tag));
+    /// <summary>Equal length (two lines) or equal radius (circles/arcs).</summary>
+    public void Equal(SolverCurve a, SolverCurve b, int tag) => GcsNative.Check(GcsNative.Equal(_handle, (int)a.Kind, a.Id, (int)b.Kind, b.Id, tag));
+
+    public void EqualLength(SolverLine a, SolverLine b, int tag) => Equal(a, b, tag);
+
+    /// <summary>Tangency; which side touches is taken from the current geometry.</summary>
+    public void Tangent(SolverCurve a, SolverCurve b, int tag) => GcsNative.Check(GcsNative.Tangent(_handle, (int)a.Kind, a.Id, (int)b.Kind, b.Id, tag));
+
+    /// <summary>
+    /// Tangency where <paramref name="a"/> and <paramref name="b"/> meet at the shared end
+    /// point <paramref name="at"/>. Prefer this over <see cref="Tangent"/> for connected curves.
+    /// </summary>
+    public void Tangent(SolverCurve a, SolverCurve b, SolverPoint at, int tag) =>
+        GcsNative.Check(GcsNative.TangentAtPoint(_handle, (int)a.Kind, a.Id, (int)b.Kind, b.Id, at.Id, tag));
+
+    public void PointOnCurve(SolverPoint p, SolverCurve curve, int tag) =>
+        GcsNative.Check(GcsNative.PointOnCurve(_handle, p.Id, (int)curve.Kind, curve.Id, tag));
+
+    public void PointOnLine(SolverPoint p, SolverLine line, int tag) => PointOnCurve(p, line, tag);
+
+    public void PointOnCircle(SolverPoint p, SolverCircle circle, int tag) => PointOnCurve(p, circle, tag);
+
+    public void Midpoint(SolverPoint p, SolverLine line, int tag) => GcsNative.Check(GcsNative.Midpoint(_handle, p.Id, line.Id, tag));
+
+    /// <summary><paramref name="a"/> and <paramref name="b"/> mirror each other about <paramref name="axis"/>.</summary>
+    public void Symmetric(SolverPoint a, SolverPoint b, SolverLine axis, int tag) =>
+        GcsNative.Check(GcsNative.SymmetricLine(_handle, a.Id, b.Id, axis.Id, tag));
+
+    /// <summary><paramref name="a"/> and <paramref name="b"/> mirror each other about <paramref name="center"/>.</summary>
+    public void Symmetric(SolverPoint a, SolverPoint b, SolverPoint center, int tag) =>
+        GcsNative.Check(GcsNative.SymmetricPoint(_handle, a.Id, b.Id, center.Id, tag));
 
     /// <summary>Point-to-point distance driven by a (usually fixed) parameter.</summary>
     public void Distance(SolverPoint a, SolverPoint b, Param value, int tag) =>
         GcsNative.Check(GcsNative.Distance(_handle, a.Id, b.Id, value.Index, tag));
 
-    public void Radius(SolverCircle circle, Param value, int tag) => GcsNative.Check(GcsNative.Radius(_handle, circle.Id, value.Index, tag));
+    /// <summary>Distance from a point to the infinite line through <paramref name="line"/>.</summary>
+    public void Distance(SolverPoint p, SolverLine line, Param value, int tag) =>
+        GcsNative.Check(GcsNative.PointLineDistance(_handle, p.Id, line.Id, value.Index, tag));
+
+    /// <summary>second − first = value.</summary>
+    public void Difference(Param first, Param second, Param value, int tag) =>
+        GcsNative.Check(GcsNative.Difference(_handle, first.Index, second.Index, value.Index, tag));
+
+    public void Radius(SolverCurve curve, Param value, int tag) =>
+        GcsNative.Check(GcsNative.Radius(_handle, (int)curve.Kind, curve.Id, value.Index, tag));
+
+    public void Diameter(SolverCurve curve, Param value, int tag) =>
+        GcsNative.Check(GcsNative.Diameter(_handle, (int)curve.Kind, curve.Id, value.Index, tag));
 
     /// <summary>Angle from line <paramref name="a"/> to line <paramref name="b"/>, in radians.</summary>
     public void Angle(SolverLine a, SolverLine b, Param value, int tag) => GcsNative.Check(GcsNative.Angle(_handle, a.Id, b.Id, value.Index, tag));

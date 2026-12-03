@@ -5,6 +5,7 @@ using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Model.References;
 using CheeseCAD.Model.Regeneration;
+using CheeseCAD.Model.Sketching;
 
 namespace CheeseCAD.Api;
 
@@ -162,6 +163,15 @@ public sealed class BuildResult
     internal BuildResult(RegenResult regen) => Regen = regen;
 
     public RegenResult Regen { get; }
+
+    /// <summary>
+    /// How well a sketch is constrained: <c>DegreesOfFreedom == 0</c> means fully
+    /// constrained; null means the sketch has no constraints (expressions place it).
+    /// </summary>
+    public SketchSolution SketchStatus(Sketch sketch) =>
+        Regen.State.Sketches.TryGetValue(sketch.Id, out var result) && result.Solution is { } solution
+            ? solution
+            : throw new ArgumentException($"Sketch {sketch.Id} didn't build.", nameof(sketch));
 
     public IReadOnlyList<BodyInfo> Bodies => [.. Regen.State.Bodies.Select(b => new BodyInfo(b.Id, b.Name, b.Shape.Volume, b.Shape.Bounds, b.Shape))];
 

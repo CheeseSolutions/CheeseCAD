@@ -24,6 +24,9 @@ public sealed class SketchResult
     }
 
     public string FeatureId { get; }
+
+    /// <summary>Solver outcome: degrees of freedom, redundant constraints.</summary>
+    public SketchSolution? Solution { get; init; }
     public Plane3 Plane { get; }
     public ImmutableDictionary<string, SketchCurve> Curves { get; }
 

@@ -74,7 +74,7 @@ public sealed class MainWindow : Window
             _timeline.Text = "Parameters\n" +
                 string.Concat(document.Parameters.Select(p => $"  {p.Name} = {p.Expression}\n")) +
                 "\nTimeline\n" +
-                string.Concat(result.Features.Select(f => $"  {(f.State == Model.Regeneration.FeatureState.Ok ? " " : "!")} {f.Name}{(f.Message is null ? "" : $"\n      {f.Message}")}\n")) +
+                string.Concat(result.Features.Select(f => $"  {(f.State switch { Model.Regeneration.FeatureState.Ok => " ", Model.Regeneration.FeatureState.Warning => "~", _ => "!" })} {f.Name}{(f.Message is null ? "" : $"\n      {f.Message}")}\n")) +
                 "\nBodies\n" +
                 string.Concat(bodies.Select(b => $"  {b.Name}: {b.Shape.Volume:F0} mm³\n"));
             var errors = result.Errors.Count();

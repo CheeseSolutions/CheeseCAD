@@ -1,0 +1,493 @@
+using CheeseCAD.Kernel;
+using CheeseCAD.Model.Expressions;
+using CheeseCAD.Sketch;
+
+namespace CheeseCAD.Model.Sketching;
+
+/// <summary>Outcome of solving a sketch.</summary>
+/// <param name="Curves">Solved geometry by entity id.</param>
+/// <param name="Status">Solver status; anything but <see cref="SolveStatus.Success"/> means the constraints aren't met.</param>
+/// <param name="DegreesOfFreedom">Remaining freedom; 0 means fully constrained. Null when the sketch has no constraints.</param>
+/// <param name="Conflicting">Ids of constraints that contradict each other.</param>
+/// <param name="Redundant">Ids of constraints implied by others.</param>
+public sealed record SketchSolution(
+    IReadOnlyDictionary<string, SketchCurve> Curves,
+    SolveStatus Status,
+    int? DegreesOfFreedom,
+    IReadOnlyList<string> Conflicting,
+    IReadOnlyList<string> Redundant)
+{
+    public bool Succeeded => Status == SolveStatus.Success && Conflicting.Count == 0;
+
+    public bool FullyConstrained => DegreesOfFreedom == 0;
+}
+
+/// <summary>
+/// Turns sketch entities and constraints into a PlaneGCS system, solves it and reads the
+/// geometry back. Points joined by coincident (or concentric) constraints become a
+/// single solver point, which keeps the system small and well conditioned.
+/// </summary>
+public static class SketchSolver
+{
+    private const string Origin = "origin";
+    private const string XAxis = "x-axis";
+    private const string YAxis = "y-axis";
+
+    /// <summary>
+    /// Solves a sketch. <paramref name="moved"/> overrides the starting position of
+    /// some points (by point reference): that's a drag, the solver then settles the
+    /// sketch as close to that position as the constraints allow.
+    /// </summary>
+    public static SketchSolution Solve(
+        IReadOnlyList<SketchEntity> entities,
+        IReadOnlyList<SketchConstraint> constraints,
+        ParameterValues parameters,
+        IReadOnlyDictionary<string, Vec2>? moved = null)
+    {
+        var start = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, SketchEntity>(StringComparer.Ordinal);
+        foreach (var entity in entities)
+        {
+            if (!byId.TryAdd(entity.Id, entity))
+            {
+                throw new ModelException($"Sketch entity id '{entity.Id}' is used twice.");
+            }
+            try
+            {
+                start[entity.Id] = entity.Evaluate(parameters);
+            }
+            catch (ExpressionException e)
+            {
+                throw new ModelException($"Sketch entity {entity.Id}: {e.Message}");
+            }
+        }
+        if (constraints.Count == 0 && (moved is null || moved.Count == 0))
+        {
+            return new SketchSolution(start, SolveStatus.Success, null, [], []);
+        }
+        using var builder = new Builder(start, parameters);
+        return builder.Run(constraints, moved);
+    }
+
+    private sealed class Builder : IDisposable
+    {
+        private readonly ConstraintSystem _system = new();
+        private readonly Dictionary<string, SketchCurve> _start;
+        private readonly ParameterValues _parameters;
+        private readonly Dictionary<string, string> _parent = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vec2> _position = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SolverPoint> _points = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SolverCurve> _curves = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SolverLine> _lines = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SolverCircle> _circles = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SolverArc> _arcs = new(StringComparer.Ordinal);
+        private string _current = "";
+
+        public Builder(Dictionary<string, SketchCurve> start, ParameterValues parameters)
+        {
+            _start = start;
+            _parameters = parameters;
+        }
+
+        public void Dispose() => _system.Dispose();
+
+        public SketchSolution Run(IReadOnlyList<SketchConstraint> constraints, IReadOnlyDictionary<string, Vec2>? moved)
+        {
+            CollectPoints();
+            foreach (var (point, target) in moved ?? new Dictionary<string, Vec2>())
+            {
+                _current = "drag";
+                _position[Point(point)] = target;
+            }
+            foreach (var c in constraints)
+            {
+                _current = c.Id;
+                switch (c)
+                {
+                    case CoincidentConstraint k:
+                        Union(Point(k.A), Point(k.B));
+                        break;
+                    case ConcentricConstraint k:
+                        Union(Point(Center(k.A)), Point(Center(k.B)));
+                        break;
+                }
+            }
+            CreateGeometry(moved);
+
+            var tags = new Dictionary<int, string>();
+            for (var i = 0; i < constraints.Count; i++)
+            {
+                var c = constraints[i];
+                _current = c.Id;
+                tags[i + 1] = c.Id;
+                try
+                {
+                    Add(c, i + 1);
+                }
+                catch (SolverException e)
+                {
+                    throw new ModelException($"Constraint {c.Id}: {e.Message}");
+                }
+            }
+
+            var result = _system.Solve();
+            var conflicting = result.Conflicting.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
+            var redundant = result.Redundant.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
+            return new SketchSolution(ReadBack(), result.Status, result.DegreesOfFreedom, conflicting, redundant);
+        }
+
+        // ------------------------------------------------------------ points and references
+
+        private void CollectPoints()
+        {
+            _position[Origin] = Vec2.Zero;
+            _parent[Origin] = Origin;
+            foreach (var (id, curve) in _start)
+            {
+                foreach (var (role, p) in PointsOf(curve))
+                {
+                    var key = role.Length == 0 ? id : $"{id}.{role}";
+                    _position[key] = p;
+                    _parent[key] = key;
+                }
+            }
+        }
+
+        private static IEnumerable<(string Role, Vec2 Position)> PointsOf(SketchCurve curve) => curve switch
+        {
+            LineCurve l => [("start", l.Start), ("end", l.End)],
+            CircleCurve c => [("center", c.Center)],
+            ArcCurve a => [("center", a.Center), ("start", a.Start), ("end", a.End)],
+            PointCurve p => [("", p.Position)],
+            _ => [],
+        };
+
+        private string Point(string reference)
+        {
+            if (_parent.ContainsKey(reference))
+            {
+                return reference;
+            }
+            throw Error(_start.ContainsKey(reference)
+                ? $"'{reference}' is a curve; use one of its points ({string.Join(", ", PointsOf(_start[reference]).Select(p => $"{reference}.{p.Role}"))})."
+                : $"Unknown point '{reference}'.");
+        }
+
+        private string Center(string curve) => _start.TryGetValue(curve, out var c) && c is CircleCurve or ArcCurve
+            ? $"{curve}.center"
+            : throw Error($"'{curve}' isn't a circle or arc.");
+
+        private bool IsPoint(string reference) => _parent.ContainsKey(reference);
+
+        private string Find(string key)
+        {
+            while (_parent[key] != key)
+            {
+                _parent[key] = _parent[_parent[key]];
+                key = _parent[key];
+            }
+            return key;
+        }
+
+        private void Union(string a, string b)
+        {
+            var (ra, rb) = (Find(a), Find(b));
+            if (ra == rb)
+            {
+                return;
+            }
+            // Keep the origin as representative so the merged point stays fixed at (0, 0).
+            if (rb == Origin)
+            {
+                (ra, rb) = (rb, ra);
+            }
+            _parent[rb] = ra;
+        }
+
+        private SolverPoint P(string reference) => _points[Find(Point(reference))];
+
+        private SolverCurve Curve(string reference) =>
+            _curves.TryGetValue(reference, out var c) ? c : throw Error(
+                _start.TryGetValue(reference, out var e) && e is PointCurve ? $"'{reference}' is a point, not a curve." : $"Unknown curve '{reference}'.");
+
+        private SolverLine Line(string reference) =>
+            _lines.TryGetValue(reference, out var l) ? l : throw Error($"'{reference}' isn't a line.");
+
+        private ModelException Error(string message) => new($"Constraint {_current}: {message}");
+
+        // ------------------------------------------------------------ geometry
+
+        private void CreateGeometry(IReadOnlyDictionary<string, Vec2>? moved)
+        {
+            foreach (var key in _parent.Keys.ToList())
+            {
+                var root = Find(key);
+                if (!_points.ContainsKey(root))
+                {
+                    // A dragged point pulls its whole coincident group along.
+                    var members = _parent.Keys.Where(k => Find(k) == root).ToList();
+                    var draggedMember = members.FirstOrDefault(m => moved?.ContainsKey(m) == true);
+                    var position = _position[draggedMember ?? root];
+                    _points[root] = _system.AddPoint(position.X, position.Y, isFixed: root == Origin);
+                }
+            }
+            var o = _points[Find(Origin)];
+            var xEnd = _system.AddPoint(1, 0, isFixed: true);
+            var yEnd = _system.AddPoint(0, 1, isFixed: true);
+            AddLine(XAxis, _system.AddLine(o, xEnd));
+            AddLine(YAxis, _system.AddLine(o, yEnd));
+
+            foreach (var (id, curve) in _start)
+            {
+                switch (curve)
+                {
+                    case LineCurve:
+                        AddLine(id, _system.AddLine(P($"{id}.start"), P($"{id}.end")));
+                        break;
+                    case CircleCurve c:
+                        var circle = _system.AddCircle(P($"{id}.center"), c.Radius);
+                        _circles[id] = circle;
+                        _curves[id] = circle;
+                        break;
+                    case ArcCurve:
+                        var arc = _system.AddArc(P($"{id}.center"), P($"{id}.start"), P($"{id}.end"));
+                        _arcs[id] = arc;
+                        _curves[id] = arc;
+                        break;
+                }
+            }
+        }
+
+        private void AddLine(string id, SolverLine line)
+        {
+            _lines[id] = line;
+            _curves[id] = line;
+        }
+
+        // ------------------------------------------------------------ constraints
+
+        private void Add(SketchConstraint constraint, int tag)
+        {
+            var s = _system;
+            switch (constraint)
+            {
+                case CoincidentConstraint or ConcentricConstraint:
+                    // Merged into shared solver points.
+                    break;
+                case PointOnConstraint c:
+                    s.PointOnCurve(P(c.Point), Curve(c.Curve), tag);
+                    break;
+                case HorizontalConstraint { B: null } c:
+                    s.Horizontal(Line(c.A), tag);
+                    break;
+                case HorizontalConstraint c:
+                    s.Horizontal(P(c.A), P(c.B!), tag);
+                    break;
+                case VerticalConstraint { B: null } c:
+                    s.Vertical(Line(c.A), tag);
+                    break;
+                case VerticalConstraint c:
+                    s.Vertical(P(c.A), P(c.B!), tag);
+                    break;
+                case ParallelConstraint c:
+                    s.Parallel(Line(c.A), Line(c.B), tag);
+                    break;
+                case PerpendicularConstraint c:
+                    s.Perpendicular(Line(c.A), Line(c.B), tag);
+                    break;
+                case TangentConstraint c:
+                    AddTangent(c, tag);
+                    break;
+                case EqualConstraint c:
+                    var (a, b) = (Curve(c.A), Curve(c.B));
+                    if ((a.Kind == CurveKind.Line) != (b.Kind == CurveKind.Line))
+                    {
+                        throw Error("equal needs two lines or two circles/arcs.");
+                    }
+                    s.Equal(a, b, tag);
+                    break;
+                case MidpointConstraint c:
+                    s.Midpoint(P(c.Point), Line(c.Line), tag);
+                    break;
+                case SymmetricConstraint c when IsPoint(c.About):
+                    s.Symmetric(P(c.A), P(c.B), P(c.About), tag);
+                    break;
+                case SymmetricConstraint c:
+                    s.Symmetric(P(c.A), P(c.B), Line(c.About), tag);
+                    break;
+                case FixConstraint c:
+                    Fix(c.Target);
+                    break;
+                case DistanceDimension c when IsPoint(c.B):
+                    s.Distance(P(c.A), P(c.B), Value(c, ValueKind.Length, positive: true), tag);
+                    break;
+                case DistanceDimension c:
+                    s.Distance(P(c.A), Line(c.B), Value(c, ValueKind.Length, positive: false), tag);
+                    break;
+                case HorizontalDistanceDimension c:
+                    AddDifference(P(c.A).X, P(c.B).X, c, tag);
+                    break;
+                case VerticalDistanceDimension c:
+                    AddDifference(P(c.A).Y, P(c.B).Y, c, tag);
+                    break;
+                case RadiusDimension c:
+                    s.Radius(Circular(c.Curve), Value(c, ValueKind.Length, positive: true), tag);
+                    break;
+                case DiameterDimension c:
+                    s.Diameter(Circular(c.Curve), Value(c, ValueKind.Length, positive: true), tag);
+                    break;
+                case AngleDimension c:
+                    AddAngle(c, tag);
+                    break;
+                default:
+                    throw Error($"unsupported constraint type {constraint.GetType().Name}.");
+            }
+        }
+
+        private SolverCurve Circular(string reference)
+        {
+            var curve = Curve(reference);
+            return curve.Kind == CurveKind.Line ? throw Error($"'{reference}' isn't a circle or arc.") : curve;
+        }
+
+        private Param Value(SketchDimension dimension, ValueKind kind, bool positive)
+        {
+            double value;
+            try
+            {
+                value = _parameters.Evaluate(dimension.Value, kind);
+            }
+            catch (ExpressionException e)
+            {
+                throw Error($"'{dimension.Value.Text}': {e.Message}");
+            }
+            if (positive ? value <= 0 : value < 0)
+            {
+                throw Error($"value {dimension.Value.Text} must be {(positive ? "greater than" : "at least")} zero.");
+            }
+            return _system.AddParam(value, isFixed: true);
+        }
+
+        private void AddDifference(Param first, Param second, SketchDimension dimension, int tag)
+        {
+            var value = Value(dimension, ValueKind.Length, positive: false);
+            // Unsigned like a drawn dimension: keep whichever side the points are on now.
+            if (_system[second] < _system[first])
+            {
+                (first, second) = (second, first);
+            }
+            _system.Difference(first, second, value, tag);
+        }
+
+        private void AddAngle(AngleDimension dimension, int tag)
+        {
+            var (a, b) = (Line(dimension.A), Line(dimension.B));
+            var value = Value(dimension, ValueKind.Angle, positive: false);
+            var current = Direction(b) - Direction(a);
+            current = Math.IEEERemainder(current, 2 * Math.PI);
+            if (current < 0)
+            {
+                _system[value] = -_system[value];
+            }
+            _system.Angle(a, b, value, tag);
+        }
+
+        private double Direction(SolverLine line)
+        {
+            var (x1, y1) = _system.Position(line.P1);
+            var (x2, y2) = _system.Position(line.P2);
+            return Math.Atan2(y2 - y1, x2 - x1);
+        }
+
+        private void AddTangent(TangentConstraint c, int tag)
+        {
+            var (a, b) = (Curve(c.A), Curve(c.B));
+            if (a.Kind == CurveKind.Line && b.Kind == CurveKind.Line)
+            {
+                throw Error("two lines can't be tangent (use parallel or coincident).");
+            }
+            // Curves that share an end point are tangent *at* that point.
+            var shared = EndPoints(c.A).Select(Find).Intersect(EndPoints(c.B).Select(Find)).FirstOrDefault();
+            if (shared is not null)
+            {
+                _system.Tangent(a, b, _points[shared], tag);
+            }
+            else
+            {
+                _system.Tangent(a, b, tag);
+            }
+        }
+
+        private IEnumerable<string> EndPoints(string id) => _start.GetValueOrDefault(id) switch
+        {
+            LineCurve or ArcCurve => [$"{id}.start", $"{id}.end"],
+            _ => [],
+        };
+
+        private void Fix(string target)
+        {
+            if (IsPoint(target))
+            {
+                var p = P(target);
+                _system.SetFixed(p.X, true);
+                _system.SetFixed(p.Y, true);
+                return;
+            }
+            if (!_start.TryGetValue(target, out var curve))
+            {
+                throw Error($"Unknown point or entity '{target}'.");
+            }
+            foreach (var (role, _) in PointsOf(curve))
+            {
+                Fix(role.Length == 0 ? target : $"{target}.{role}");
+            }
+            if (_circles.TryGetValue(target, out var circle))
+            {
+                _system.SetFixed(circle.Radius, true);
+            }
+            if (_arcs.TryGetValue(target, out var arc))
+            {
+                _system.SetFixed(arc.Radius, true);
+                _system.SetFixed(arc.StartAngle, true);
+                _system.SetFixed(arc.EndAngle, true);
+            }
+        }
+
+        // ------------------------------------------------------------ results
+
+        private Dictionary<string, SketchCurve> ReadBack()
+        {
+            var result = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
+            foreach (var (id, curve) in _start)
+            {
+                result[id] = curve switch
+                {
+                    LineCurve => new LineCurve(Pos($"{id}.start"), Pos($"{id}.end")),
+                    CircleCurve => new CircleCurve(Pos($"{id}.center"), _system[_circles[id].Radius]),
+                    ArcCurve => ReadArc(_arcs[id]),
+                    PointCurve => new PointCurve(Pos(id)),
+                    _ => curve,
+                };
+            }
+            return result;
+        }
+
+        private ArcCurve ReadArc(SolverArc arc)
+        {
+            var (cx, cy) = _system.Position(arc.Center);
+            var a0 = _system[arc.StartAngle];
+            var a1 = _system[arc.EndAngle];
+            if (a1 < a0)
+            {
+                a1 += 2 * Math.PI * Math.Ceiling((a0 - a1) / (2 * Math.PI));
+            }
+            return new ArcCurve(new Vec2(cx, cy), Math.Abs(_system[arc.Radius]), a0, a1);
+        }
+
+        private Vec2 Pos(string reference)
+        {
+            var (x, y) = _system.Position(P(reference));
+            return new Vec2(x, y);
+        }
+    }
+}

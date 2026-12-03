@@ -31,7 +31,14 @@ public abstract class Feature
 /// <summary>What a feature gets while executing.</summary>
 public sealed class FeatureContext(string featureId, ParameterValues parameters)
 {
+    private readonly List<string> _warnings = [];
+
     public string FeatureId { get; } = featureId;
+
+    /// <summary>Problems that don't stop the feature (shown like a yellow feature in Fusion).</summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    public void Warn(string message) => _warnings.Add(message);
     public ParameterValues Parameters { get; } = parameters;
 
     public double Length(Expr e) => Evaluate(e, ValueKind.Length);

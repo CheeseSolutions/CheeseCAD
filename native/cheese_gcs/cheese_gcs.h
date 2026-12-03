@@ -51,19 +51,53 @@ CC_GCS_API int32_t cc_gcs_set_param_fixed(cc_gcs_system* sys, int32_t param, int
 CC_GCS_API int32_t cc_gcs_add_point(cc_gcs_system* sys, int32_t x_param, int32_t y_param);
 CC_GCS_API int32_t cc_gcs_add_line(cc_gcs_system* sys, int32_t p1, int32_t p2);
 CC_GCS_API int32_t cc_gcs_add_circle(cc_gcs_system* sys, int32_t center, int32_t radius_param);
+// Arc around `center` from `start` to `end` (counter-clockwise). The solver keeps the
+// start/end points consistent with radius and angles (arc rules) automatically.
+CC_GCS_API int32_t cc_gcs_add_arc(cc_gcs_system* sys, int32_t center, int32_t start, int32_t end,
+                                  int32_t radius_param, int32_t start_angle_param, int32_t end_angle_param);
+
+// Curve kinds for the generic constraints below.
+enum
+{
+    CC_GCS_LINE = 0,
+    CC_GCS_CIRCLE = 1,
+    CC_GCS_ARC = 2,
+};
 
 // Constraints. `tag` is the caller's id for the constraint; conflicting/redundant
-// reports use it. Tags must be > 0. Each returns CC_GCS_OK or an error code.
+// reports use it. Tags must be > 0 (0 is used internally). Each returns CC_GCS_OK or
+// an error code.
 CC_GCS_API int32_t cc_gcs_coincident(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t tag);
 CC_GCS_API int32_t cc_gcs_horizontal(cc_gcs_system* sys, int32_t line, int32_t tag);
 CC_GCS_API int32_t cc_gcs_vertical(cc_gcs_system* sys, int32_t line, int32_t tag);
+// Two points on a horizontal / vertical line.
+CC_GCS_API int32_t cc_gcs_horizontal_points(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t tag);
+CC_GCS_API int32_t cc_gcs_vertical_points(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t tag);
 CC_GCS_API int32_t cc_gcs_parallel(cc_gcs_system* sys, int32_t l1, int32_t l2, int32_t tag);
 CC_GCS_API int32_t cc_gcs_perpendicular(cc_gcs_system* sys, int32_t l1, int32_t l2, int32_t tag);
-CC_GCS_API int32_t cc_gcs_equal_length(cc_gcs_system* sys, int32_t l1, int32_t l2, int32_t tag);
-CC_GCS_API int32_t cc_gcs_point_on_line(cc_gcs_system* sys, int32_t p, int32_t line, int32_t tag);
-CC_GCS_API int32_t cc_gcs_point_on_circle(cc_gcs_system* sys, int32_t p, int32_t circle, int32_t tag);
+// Lines: equal length. Circles/arcs: equal radius.
+CC_GCS_API int32_t cc_gcs_equal(cc_gcs_system* sys, int32_t kind1, int32_t id1, int32_t kind2, int32_t id2, int32_t tag);
+// Tangency between a line and a circle/arc or between circles/arcs. The side (and
+// internal/external contact) is taken from the current geometry.
+CC_GCS_API int32_t cc_gcs_tangent(cc_gcs_system* sys, int32_t kind1, int32_t id1, int32_t kind2, int32_t id2, int32_t tag);
+// Tangency at a shared end point (e.g. a line ending where an arc starts): the two
+// curves meet at `p` with matching direction. Stricter and better conditioned than
+// cc_gcs_tangent for connected curves. Direction (same/opposite) follows the current
+// geometry.
+CC_GCS_API int32_t cc_gcs_tangent_at_point(cc_gcs_system* sys, int32_t kind1, int32_t id1, int32_t kind2, int32_t id2,
+                                           int32_t p, int32_t tag);
+CC_GCS_API int32_t cc_gcs_point_on_curve(cc_gcs_system* sys, int32_t p, int32_t kind, int32_t id, int32_t tag);
+CC_GCS_API int32_t cc_gcs_midpoint(cc_gcs_system* sys, int32_t p, int32_t line, int32_t tag);
+// p1 and p2 mirror each other about a line / a point.
+CC_GCS_API int32_t cc_gcs_symmetric_line(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t line, int32_t tag);
+CC_GCS_API int32_t cc_gcs_symmetric_point(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t center, int32_t tag);
 CC_GCS_API int32_t cc_gcs_distance(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t value_param, int32_t tag);
-CC_GCS_API int32_t cc_gcs_radius(cc_gcs_system* sys, int32_t circle, int32_t value_param, int32_t tag);
+// Distance from a point to an (infinite) line; the side is taken from the current geometry.
+CC_GCS_API int32_t cc_gcs_point_line_distance(cc_gcs_system* sys, int32_t p, int32_t line, int32_t value_param, int32_t tag);
+// param2 - param1 = value (e.g. horizontal distance between two points' x).
+CC_GCS_API int32_t cc_gcs_difference(cc_gcs_system* sys, int32_t param1, int32_t param2, int32_t value_param, int32_t tag);
+CC_GCS_API int32_t cc_gcs_radius(cc_gcs_system* sys, int32_t kind, int32_t id, int32_t value_param, int32_t tag);
+CC_GCS_API int32_t cc_gcs_diameter(cc_gcs_system* sys, int32_t kind, int32_t id, int32_t value_param, int32_t tag);
 CC_GCS_API int32_t cc_gcs_angle(cc_gcs_system* sys, int32_t l1, int32_t l2, int32_t value_param, int32_t tag);
 // Removes every constraint added with `tag`.
 CC_GCS_API int32_t cc_gcs_remove_constraints(cc_gcs_system* sys, int32_t tag);

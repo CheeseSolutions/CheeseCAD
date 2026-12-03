@@ -46,6 +46,26 @@ d.Fillet(block.StartFaces.EdgesWith(block.SideFaces), 1);
 d.Export("part.3mf");
 ```
 
+## Constraints and dimensions
+
+Shape helpers (`Rectangle`, `RoundedRectangle`, `Slot`, `Polygon`) come with the
+constraints Fusion's tools add. Add your own on top, with dimensions as parameter
+expressions; `examples/bracket/bracket.cs` is a full example:
+
+```csharp
+var c = s.Circle(25, 1, 2);                  // rough position
+s.Diameter(c, hole);                         // hole = d.Parameter(...)
+s.HorizontalDistance(s.Origin, c.Center, length - 12);
+s.PointOn(c.Center, s.XAxis);
+```
+
+Available: `Coincident`, `Concentric`, `PointOn`, `Horizontal`, `Vertical`,
+`Parallel`, `Perpendicular`, `Tangent`, `Equal`, `Midpoint`, `Symmetric`, `Fix`, and
+the dimensions `Distance`, `Length`, `HorizontalDistance`, `VerticalDistance`,
+`Radius`, `Diameter`, `Angle`. `result.SketchStatus(sketch).DegreesOfFreedom` (or
+`cheese info`) tells you whether a sketch is fully constrained; conflicting
+constraints fail the sketch with their ids in the message.
+
 Faces and edges are selected by *what made them* (`block.EndFaces`,
 `block.SideFacesOf(line)`, `fillet.Faces`) plus geometric filters (`.Top`,
 `.FacingUp`, `.Vertical`, `.Circles`), never by index, so selections keep working

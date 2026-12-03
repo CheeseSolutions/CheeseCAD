@@ -126,8 +126,26 @@ internal static class Program
         Console.WriteLine("Timeline");
         foreach (var f in result.Features)
         {
-            var mark = f.State switch { FeatureState.Ok => "ok", FeatureState.Suppressed => "--", _ => "!!" };
+            var mark = f.State switch { FeatureState.Ok => "ok", FeatureState.Warning => "w ", FeatureState.Suppressed => "--", _ => "!!" };
             Console.WriteLine($"  [{mark}] {f.Name,-14} {f.FeatureId,-5} {f.Duration.TotalMilliseconds,7:F1} ms  {f.Message}");
+        }
+
+        var sketches = document.Root.Features
+            .Select(f => result.State.Sketches.GetValueOrDefault(f.Id))
+            .Where(k => k?.Solution?.DegreesOfFreedom is not null)
+            .Select(k => k!)
+            .ToList();
+        if (sketches.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Sketches");
+            foreach (var sketch in sketches)
+            {
+                var name = document.Root.Find(sketch.FeatureId)?.Name ?? sketch.FeatureId;
+                var dof = sketch.Solution!.DegreesOfFreedom!.Value;
+                var redundant = sketch.Solution.Redundant.Count > 0 ? $", redundant: {string.Join(", ", sketch.Solution.Redundant)}" : "";
+                Console.WriteLine($"  {name,-14} {(dof == 0 ? "fully constrained" : $"{dof} degrees of freedom")}{redundant}");
+            }
         }
 
         Console.WriteLine();

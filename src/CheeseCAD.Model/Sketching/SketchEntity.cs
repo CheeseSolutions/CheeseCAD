@@ -4,13 +4,16 @@ using CheeseCAD.Model.Expressions;
 namespace CheeseCAD.Model.Sketching;
 
 /// <summary>
-/// A curve in a sketch, defined in sketch (plane) coordinates by expressions. In M1
-/// geometry is fixed by its expressions; M2 adds constraints solved by PlaneGCS.
+/// A curve or point in a sketch, defined in sketch (plane) coordinates by expressions.
+/// Without constraints the expressions fix the geometry. With constraints they are the
+/// solver's starting position: geometry the constraints don't determine stays where
+/// the expressions put it, everything else moves to satisfy the constraints.
 /// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(SketchLine), "line")]
 [JsonDerivedType(typeof(SketchCircle), "circle")]
 [JsonDerivedType(typeof(SketchArc), "arc")]
+[JsonDerivedType(typeof(SketchPoint), "point")]
 public abstract record SketchEntity
 {
     /// <summary>Unique within the sketch, e.g. <c>e3</c>. Used by references (side faces of extrusions).</summary>
@@ -20,6 +23,32 @@ public abstract record SketchEntity
     public bool Construction { get; init; }
 
     internal abstract SketchCurve Evaluate(ParameterValues values);
+
+    /// <summary>The same entity placed at already-solved geometry (plain numbers).</summary>
+    internal static SketchEntity FromCurve(SketchEntity original, SketchCurve curve) => curve switch
+    {
+        LineCurve l => new SketchLine { Id = original.Id, Construction = original.Construction, Start = (l.Start.X, l.Start.Y), End = (l.End.X, l.End.Y) },
+        CircleCurve c => new SketchCircle { Id = original.Id, Construction = original.Construction, Center = (c.Center.X, c.Center.Y), Radius = c.Radius },
+        ArcCurve a => new SketchArc
+        {
+            Id = original.Id,
+            Construction = original.Construction,
+            Center = (a.Center.X, a.Center.Y),
+            Radius = a.Radius,
+            StartAngle = a.StartAngle * 180 / Math.PI,
+            EndAngle = a.EndAngle * 180 / Math.PI,
+        },
+        PointCurve p => new SketchPoint { Id = original.Id, Construction = original.Construction, Position = (p.Position.X, p.Position.Y) },
+        _ => throw new ArgumentOutOfRangeException(nameof(curve)),
+    };
+}
+
+/// <summary>A sketch point, e.g. a hole centre. Never part of a profile.</summary>
+public sealed record SketchPoint : SketchEntity
+{
+    public required Expr2 Position { get; init; }
+
+    internal override SketchCurve Evaluate(ParameterValues values) => new PointCurve(values.Point(Position));
 }
 
 public sealed record SketchLine : SketchEntity

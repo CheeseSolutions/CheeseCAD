@@ -8,8 +8,8 @@ A free, local-first, parametric CAD for solid modelling, written in C#.
   its own fast OpenGL viewport.
 - Open formats: STEP, STL, 3MF.
 
-Status: early. M0 (foundations) and M1 (headless parametric core, C# API, CLI) are
-done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
+Status: early. M0 (foundations), M1 (headless parametric core, C# API, CLI) and M2
+(constraint sketcher core) are done; see [the roadmap](docs/ROADMAP.md) and [the architecture](docs/ARCHITECTURE.md).
 
 ```csharp
 #:project ../../src/CheeseCAD.Api/CheeseCAD.Api.csproj
@@ -22,7 +22,21 @@ d.Shell(block.EndFaces, 2);
 d.Export("box.3mf");
 ```
 
-See [examples/](examples/) for a complete parametric PCB enclosure.
+Sketches can also be drawn roughly and made exact with constraints, Fusion style:
+
+```csharp
+var profile = d.Sketch(Plane.XZ, s =>
+{
+    var l = s.Polygon((0, 0), (38, 1), (39, 5), (5, 4), (4, 29), (-1, 31));
+    s.Coincident(l[0].Start, s.Origin);
+    s.Horizontal(l[0]);
+    s.Length(l[0], length);        // bound to a parameter
+    // ...
+});
+```
+
+See [examples/](examples/) for a complete parametric PCB enclosure and a constrained
+bracket.
 
 ## Building (Fedora)
 

@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Kernel/CheeseCAD.Kernel.csproj" />
+    <ProjectReference Include="../CheeseCAD.Sketch/CheeseCAD.Sketch.csproj" />
   </ItemGroup>
 </Project>

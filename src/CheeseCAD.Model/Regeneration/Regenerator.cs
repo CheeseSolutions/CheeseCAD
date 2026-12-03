@@ -11,6 +11,8 @@ namespace CheeseCAD.Model.Regeneration;
 public enum FeatureState
 {
     Ok,
+    /// <summary>Ran, but with a problem worth showing (see the message).</summary>
+    Warning,
     Error,
     Suppressed,
 }
@@ -78,10 +80,13 @@ public sealed class Regenerator
             {
                 try
                 {
-                    state = feature.Execute(new FeatureContext(feature.Id, parameters), state);
-                    status = new FeatureStatus(feature.Id, feature.Name, FeatureState.Ok, null, watch.Elapsed, false);
+                    var context = new FeatureContext(feature.Id, parameters);
+                    state = feature.Execute(context, state);
+                    status = context.Warnings.Count == 0
+                        ? new FeatureStatus(feature.Id, feature.Name, FeatureState.Ok, null, watch.Elapsed, false)
+                        : new FeatureStatus(feature.Id, feature.Name, FeatureState.Warning, string.Join(" ", context.Warnings), watch.Elapsed, false);
                 }
-                catch (Exception e) when (e is ModelException or KernelException or Expressions.ExpressionException)
+                catch (Exception e) when (e is ModelException or KernelException or Expressions.ExpressionException or Sketch.SolverException)
                 {
                     status = new FeatureStatus(feature.Id, feature.Name, FeatureState.Error, e.Message, watch.Elapsed, false);
                 }

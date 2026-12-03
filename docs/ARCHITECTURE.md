@@ -62,9 +62,12 @@ Kernel  <-  Sketch  <-  Model  <-  Api  <-  Cli
    plus geometric filters (`NamedFaces("f3/end")`, `EdgesBetween(a, b)`,
    `FacingUp`, `Vertical`, `Top`), so they re-resolve correctly after upstream
    edits. A repair UI for references that resolve to nothing comes with M5.
-5. **Failures don't stop the timeline.** A failing feature is reported with a
+5. **Sketches are solved during regeneration.** Entities carry expression positions,
+   constraints and dimensions reference them by id (`e3.start`, `x-axis`), and
+   PlaneGCS settles the geometry each time the sketch regenerates; see ADR 0007.
+6. **Failures don't stop the timeline.** A failing feature is reported with a
    message and skipped, like a red feature in Fusion; later features still run.
-6. **Units.** Internally millimetres and radians. Parameters are expressions with
+7. **Units.** Internally millimetres and radians. Parameters are expressions with
    units (`wall = 2 mm`, `width = pcb_w + 2 * wall`).
 
 ## Extensibility: more than solids
