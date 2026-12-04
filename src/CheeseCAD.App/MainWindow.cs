@@ -61,6 +61,7 @@ public sealed class MainWindow : Window
     private readonly List<RelayCommand> _commands = [];
     private readonly Dictionary<string, (RelayCommand Command, string Gesture)> _named = new(StringComparer.Ordinal);
     private Ribbon _ribbon = null!;
+    private TitleBar _titleBar = null!;
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
     private string _glInfo = "";
@@ -100,6 +101,10 @@ public sealed class MainWindow : Window
     {
         Width = 1400;
         Height = 860;
+        // Frameless look: our own title bar (menu, document name) replaces the system one;
+        // the platform still draws the caption buttons, resize borders and snap behaviour.
+        ExtendClientAreaToDecorationsHint = true;
+        ExtendClientAreaTitleBarHeightHint = TitleBar.BarHeight;
         _sketchOverlay = new SketchOverlay(_viewport);
         _handles = new HandleOverlay(_viewport);
         _viewCube = new ViewCube(_viewport.Camera)
@@ -162,14 +167,14 @@ public sealed class MainWindow : Window
         Grid.SetColumn(_hoverInfo, 1);
 
         var root = new DockPanel();
-        var menu = BuildMenu();
-        DockPanel.SetDock(menu, Dock.Top);
+        _titleBar = new TitleBar(this, BuildMenu());
+        DockPanel.SetDock(_titleBar, Dock.Top);
         _ribbon = BuildRibbon();
         DockPanel.SetDock(_ribbon, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
         var timeline = new Border { Child = _timeline, BorderBrush = Brushes.Black, BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
         DockPanel.SetDock(timeline, Dock.Bottom);
-        root.Children.AddRange([menu, _ribbon, statusBar, timeline, middle]);
+        root.Children.AddRange([_titleBar, _ribbon, statusBar, timeline, middle]);
         return root;
     }
 
@@ -1615,6 +1620,7 @@ public sealed class MainWindow : Window
     {
         var name = _session.Path is null ? "Untitled" : Path.GetFileName(_session.Path);
         Title = $"{(_session.Dirty ? "• " : "")}{name} — CheeseCAD";
+        _titleBar.Title = Title;
     }
 
     private void UpdateStatus()
