@@ -44,6 +44,9 @@ internal static partial class GcsNative
     [LibraryImport(Library, EntryPoint = "cc_gcs_coincident")]
     public static partial int Coincident(SystemHandle system, int p1, int p2, int tag);
 
+    [LibraryImport(Library, EntryPoint = "cc_gcs_pull")]
+    public static partial int Pull(SystemHandle system, int point, int target);
+
     [LibraryImport(Library, EntryPoint = "cc_gcs_horizontal")]
     public static partial int Horizontal(SystemHandle system, int line, int tag);
 

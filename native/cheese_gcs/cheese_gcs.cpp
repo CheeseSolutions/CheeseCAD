@@ -199,6 +199,16 @@ int32_t cc_gcs_coincident(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t ta
     CC_ADD(sys->gcs.addConstraintP2PCoincident(sys->points[p1], sys->points[p2], tag));
 }
 
+int32_t cc_gcs_pull(cc_gcs_system* sys, int32_t p, int32_t target)
+{
+    CC_CHECK(sys, "system is null");
+    CC_CHECK_POINT(p);
+    CC_CHECK_POINT(target);
+    // Negative tags make "temporary" constraints: PlaneGCS solves them last, by SQP,
+    // minimising their error subject to the others (FreeCAD's sketcher drag).
+    CC_ADD(sys->gcs.addConstraintP2PCoincident(sys->points[p], sys->points[target], GCS::DefaultTemporaryConstraint));
+}
+
 int32_t cc_gcs_horizontal(cc_gcs_system* sys, int32_t line, int32_t tag)
 {
     CC_CHECK(sys, "system is null");

@@ -103,6 +103,44 @@ public sealed class SketchDrawInputTests
     [InlineData(true)]
     public void Dragging_a_polygon_corner_keeps_it_regular(bool sized)
     {
+        var editor = GrabHexagonCorner(sized);
+        // Swing the cursor around (and across) the polygon.
+        for (var k = 1; k <= 120; k++)
+        {
+            var t = k / 120.0 * 2 * Math.PI;
+            var r = 5 + 3 * Math.Sin(3 * t);
+            Move(editor, r * Math.Cos(t), r * Math.Sin(t));
+            AssertRegularHexagon(editor);
+        }
+        editor.PointerReleased(new Vec2(5, 0), Pixel, false);
+        AssertRegularHexagon(editor);
+    }
+
+    // Wandering about, through the middle and with big jumps: the corner used to land on
+    // another solution (a triangle or "rectangle" traced by the six sides) when the cursor
+    // jumped about as far as the polygon is big, or went where the corner can't follow.
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 3)]
+    public void Dragging_a_polygon_corner_anywhere_never_folds_it(bool sized, int seed)
+    {
+        var editor = GrabHexagonCorner(sized);
+        var random = new Random(seed);
+        var (x, y) = (5.0, 0.0);
+        for (var k = 0; k < 1000; k++)
+        {
+            x = Math.Clamp(x + (random.NextDouble() - 0.5) * 4, -15, 15);
+            y = Math.Clamp(y + (random.NextDouble() - 0.5) * 4, -15, 15);
+            Move(editor, x, y);
+            AssertRegularHexagon(editor);
+        }
+    }
+
+    /// <summary>A hexagon (diameter 10 if <paramref name="sized"/>) around the origin, its corner at (5, 0) grabbed.</summary>
+    private static SketchEditor GrabHexagonCorner(bool sized)
+    {
         var (_, editor) = NewSketch();
         editor.Tool = SketchTool.Polygon;
         Click(editor, 0, 0);
@@ -117,19 +155,9 @@ public sealed class SketchDrawInputTests
             Click(editor, 5, 0);
         }
         editor.Tool = SketchTool.Select;
-
-        // Grab the corner at (5, 0) and swing the cursor around (and across) the polygon.
         Move(editor, 5, 0);
         editor.PointerPressed(new Vec2(5, 0), Pixel, false);
-        for (var k = 1; k <= 120; k++)
-        {
-            var t = k / 120.0 * 2 * Math.PI;
-            var r = 5 + 3 * Math.Sin(3 * t);
-            Move(editor, r * Math.Cos(t), r * Math.Sin(t));
-            AssertRegularHexagon(editor);
-        }
-        editor.PointerReleased(new Vec2(5, 0), Pixel, false);
-        AssertRegularHexagon(editor);
+        return editor;
     }
 
     private static void AssertRegularHexagon(SketchEditor editor)
@@ -137,13 +165,14 @@ public sealed class SketchDrawInputTests
         var lines = editor.Solution.Curves.Values.OfType<LineCurve>().ToList();
         Assert.Equal(6, lines.Count);
         var center = Assert.Single(editor.Solution.Curves.Values.OfType<CircleCurve>()).Center;
-        // Regular (not folded): the corners go round the centre once, 60° apart.
-        var turn = lines.Sum(l =>
+        // Regular (not folded): every side turns the same way round the centre, by 60°.
+        // (A total of 360° isn't enough: five sides forward and one back at 90° also make it.)
+        var turns = lines.Select(l =>
         {
             var (a, b) = (l.Start - center, l.End - center);
             return Math.Atan2(a.X * b.Y - a.Y * b.X, a.X * b.X + a.Y * b.Y);
-        });
-        Assert.Equal(2 * Math.PI, Math.Abs(turn), 3);
+        }).ToList();
+        Assert.All(turns, t => Assert.Equal(Math.PI / 3 * Math.Sign(turns[0]), t, 3));
         Assert.All(lines, l => Assert.Equal((lines[0].End - lines[0].Start).Length, (l.End - l.Start).Length, 3));
     }
 

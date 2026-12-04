@@ -531,6 +531,13 @@ public sealed partial class SketchEditor
         for (var guard = 0; guard < 64 && (delta - reached).Length > 1e-12; guard++)
         {
             var step = delta - reached;
+            // A step about as long as the geometry is big can land on another solution (a
+            // hexagon folds into a triangle when its corner jumps across it), so take small ones.
+            var most = MaxDragStep(current, origins);
+            if (step.Length > most)
+            {
+                step *= most / step.Length;
+            }
             SketchSolution? next = null;
             for (var split = 0; split < 6; split++)
             {
@@ -556,6 +563,46 @@ public sealed partial class SketchEditor
         return last;
     }
 
+    /// <summary>
+    /// The longest drag step that keeps to the current solution: a quarter of the smallest
+    /// line or radius at the dragged points (but at least a couple of pixels). Only curves
+    /// there count, so a tiny fillet elsewhere doesn't slow every drag down.
+    /// </summary>
+    private double MaxDragStep(SketchSolution solution, Dictionary<string, Vec2> origins)
+    {
+        var floor = 2 * _pixel;
+        var dragged = new List<Vec2>();
+        foreach (var reference in origins.Keys)
+        {
+            var dot = reference.IndexOf('.');
+            var (id, role) = dot < 0 ? (reference, "") : (reference[..dot], reference[(dot + 1)..]);
+            if (solution.Curves.TryGetValue(id, out var curve))
+            {
+                dragged.AddRange(Points(curve).Where(p => p.Role == role).Select(p => p.Position));
+            }
+        }
+        var smallest = double.PositiveInfinity;
+        foreach (var curve in solution.Curves.Values)
+        {
+            if (!Points(curve).Any(p => dragged.Any(d => (d - p.Position).Length <= 1e-6 * floor)))
+            {
+                continue;
+            }
+            var size = curve switch
+            {
+                LineCurve l => (l.End - l.Start).Length,
+                CircleCurve c => c.Radius,
+                ArcCurve a => a.Radius,
+                _ => double.PositiveInfinity,
+            };
+            if (size >= floor)
+            {
+                smallest = Math.Min(smallest, size);
+            }
+        }
+        return Math.Max(floor, smallest / 4);
+    }
+
     /// <summary>One continuous drag step from <paramref name="fromDelta"/> (solved as <paramref name="from"/>) to <paramref name="delta"/>; null if it can't be solved or jumps.</summary>
     private SketchSolution? DragStep(SketchSolution from, Dictionary<string, Vec2> origins, Vec2 fromDelta, Vec2 delta)
     {
@@ -567,12 +614,42 @@ public sealed partial class SketchEditor
         foreach (var pin in new[] { true, false })
         {
             var solution = SketchSolver.Solve(start, Feature.Constraints, _parameters(), moved, pin);
-            if (solution.Succeeded && Jump(from, solution) <= limit)
+            if (solution.Succeeded && Jump(from, solution) <= limit && !Collapses(from, solution))
             {
                 return solution;
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether a line or circle shrinks to (nearly) nothing between two solutions. Where
+    /// geometry degenerates, the sketch's solutions meet (a regular polygon shrunk to a dot
+    /// is also a folded one), so the drag must not pass through there: it could come out
+    /// as another shape. Geometry that already was that small may stay so.
+    /// </summary>
+    private bool Collapses(SketchSolution a, SketchSolution b)
+    {
+        var floor = 2 * _pixel;
+        foreach (var (id, before) in a.Curves)
+        {
+            if (!b.Curves.TryGetValue(id, out var after))
+            {
+                continue;
+            }
+            var (sizeBefore, sizeAfter) = (before, after) switch
+            {
+                (LineCurve l, LineCurve m) => ((l.End - l.Start).Length, (m.End - m.Start).Length),
+                (CircleCurve c, CircleCurve d) => (c.Radius, d.Radius),
+                (ArcCurve c, ArcCurve d) => (c.Radius, d.Radius),
+                _ => (0.0, 0.0),
+            };
+            if (sizeAfter < floor && sizeAfter < sizeBefore)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The furthest any defining point (end, centre; radius change) moved between two solutions.</summary>

@@ -68,6 +68,12 @@ enum
 // reports use it. Tags must be > 0 (0 is used internally). Each returns CC_GCS_OK or
 // an error code.
 CC_GCS_API int32_t cc_gcs_coincident(cc_gcs_system* sys, int32_t p1, int32_t p2, int32_t tag);
+
+// Pulls point p towards point target (normally fixed) without requiring it to get
+// there: the solver keeps every real constraint and then moves p as close to target as
+// they allow, starting from the current geometry. That's a drag. Not reported as
+// conflicting or redundant and doesn't count against degrees of freedom.
+CC_GCS_API int32_t cc_gcs_pull(cc_gcs_system* sys, int32_t p, int32_t target);
 CC_GCS_API int32_t cc_gcs_horizontal(cc_gcs_system* sys, int32_t line, int32_t tag);
 CC_GCS_API int32_t cc_gcs_vertical(cc_gcs_system* sys, int32_t line, int32_t tag);
 // Two points on a horizontal / vertical line.

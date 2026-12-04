@@ -136,6 +136,13 @@ public sealed class ConstraintSystem : IDisposable
 
     public void Coincident(SolverPoint a, SolverPoint b, int tag) => GcsNative.Check(GcsNative.Coincident(_handle, a.Id, b.Id, tag));
 
+    /// <summary>
+    /// Pulls <paramref name="point"/> towards <paramref name="target"/> (normally fixed) as far as
+    /// the other constraints allow, moving on from the current geometry: a drag. Never
+    /// conflicting or redundant.
+    /// </summary>
+    public void Pull(SolverPoint point, SolverPoint target) => GcsNative.Check(GcsNative.Pull(_handle, point.Id, target.Id));
+
     public void Horizontal(SolverLine line, int tag) => GcsNative.Check(GcsNative.Horizontal(_handle, line.Id, tag));
 
     public void Vertical(SolverLine line, int tag) => GcsNative.Check(GcsNative.Vertical(_handle, line.Id, tag));

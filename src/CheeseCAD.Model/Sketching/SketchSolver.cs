@@ -44,9 +44,9 @@ public static class SketchSolver
     private const string YAxis = "y-axis";
 
     /// <summary>
-    /// Solves a sketch. <paramref name="moved"/> overrides the starting position of
-    /// some points (by point reference): that's a drag, the solver then settles the
-    /// sketch as close to that position as the constraints allow. With
+    /// Solves a sketch. <paramref name="moved"/> gives target positions for some points
+    /// (by point reference): that's a drag, the solver moves the sketch on from where it
+    /// is until those points are as close to their targets as the constraints allow. With
     /// <paramref name="pin"/> the moved points are held exactly where they were put
     /// (fails if constraints don't allow it).
     /// </summary>
@@ -110,7 +110,11 @@ public static class SketchSolver
             foreach (var (point, target) in moved ?? new Dictionary<string, Vec2>())
             {
                 _current = "drag";
-                _position[Point(point)] = target;
+                var key = Point(point);
+                if (pin)
+                {
+                    _position[key] = target;
+                }
             }
             foreach (var c in constraints)
             {
@@ -126,6 +130,17 @@ public static class SketchSolver
                 }
             }
             CreateGeometry(moved, pin);
+            if (!pin)
+            {
+                // Unpinned drag: start from the geometry as it is and pull the points towards
+                // their targets. Starting them at the targets instead lets the solver settle
+                // on whichever solution is nearest that guess: a polygon could fold into a
+                // triangle when the cursor went where the corner can't follow.
+                foreach (var (point, target) in moved ?? new Dictionary<string, Vec2>())
+                {
+                    _system.Pull(P(point), _system.AddPoint(target.X, target.Y, isFixed: true));
+                }
+            }
 
             var tags = new Dictionary<int, string>();
             for (var i = 0; i < constraints.Count; i++)
