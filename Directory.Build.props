@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Where CMake puts the native shims (libcheese_occt.so, libcheese_gcs.so). -->
+    <!-- Where CMake puts the native shims (libcheese_occt.so, libcheese_gcs.so; cheese_occt.dll, cheese_gcs.dll on Windows). -->
     <CheeseNativeDir>$(MSBuildThisFileDirectory)native/build/lib/</CheeseNativeDir>
   </PropertyGroup>
 </Project>

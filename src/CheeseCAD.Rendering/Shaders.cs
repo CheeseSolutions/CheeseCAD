@@ -48,15 +48,15 @@ internal static class Shaders
             vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
             // One extra pixel each side for the anti-aliased fringe (not in pick mode:
             // ids must stay crisp).
-            float half = uWidth * 0.5 + (uPickMode != 0 ? 0.0 : 1.0);
-            vec2 offset = vec2(-dir.y, dir.x) * aCorner.y * half;
+            float halfWidth = uWidth * 0.5 + (uPickMode != 0 ? 0.0 : 1.0);
+            vec2 offset = vec2(-dir.y, dir.x) * aCorner.y * halfWidth;
             offset += dir * (aCorner.x * 2.0 - 1.0) * uWidth * 0.5;
             vec4 c = mix(c0, c1, aCorner.x);
             c.xy += offset / uHalfViewport * c.w;
             c.z -= uDepthBias * c.w;
             gl_Position = c;
             vNormal = vec3(0.0, 0.0, 1.0);
-            vAcross = aCorner.y * half;
+            vAcross = aCorner.y * halfWidth;
             vWorld = mix(aP0, aP1, aCorner.x);
             vId = aId;
         }

@@ -53,6 +53,7 @@ public sealed class SceneRenderer : IDisposable
     private static readonly Vector3 GridColor = new(0.27f, 0.28f, 0.31f);
 
     private readonly GL _gl;
+    private readonly bool _isEs;
     private readonly Program _surface;
     private readonly Program _lines;
     private readonly uint _quad;
@@ -74,7 +75,8 @@ public sealed class SceneRenderer : IDisposable
     {
         _gl = gl;
         var version = gl.GetStringS(StringName.Version) ?? string.Empty;
-        var header = version.Contains("OpenGL ES", StringComparison.Ordinal)
+        _isEs = version.Contains("OpenGL ES", StringComparison.Ordinal);
+        var header = _isEs
             ? "#version 300 es\nprecision highp float;\nprecision highp int;\n"
             : "#version 330 core\n";
         _surface = new Program(gl, header + Shaders.SurfaceVertex, header + Shaders.PickOrColorFragment(lit: true));
@@ -132,7 +134,7 @@ public sealed class SceneRenderer : IDisposable
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)framebuffer);
         _gl.Viewport(0, 0, (uint)width, (uint)height);
         _gl.ClearColor(Background.X, Background.Y, Background.Z, 1f);
-        _gl.ClearDepth(1.0);
+        ClearDepthToFar();
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         if (width == 0 || height == 0)
         {
@@ -288,7 +290,7 @@ public sealed class SceneRenderer : IDisposable
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _pickFramebuffer);
         _gl.Viewport(0, 0, (uint)width, (uint)height);
         _gl.ClearColor(0, 0, 0, 0);
-        _gl.ClearDepth(1.0);
+        ClearDepthToFar();
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         _gl.Enable(EnableCap.DepthTest);
         _gl.DepthFunc(DepthFunction.Lequal);
@@ -369,6 +371,20 @@ public sealed class SceneRenderer : IDisposable
             }
         }
         return best;
+    }
+
+    // glClearDepth is desktop-only and glClearDepthf needs desktop GL 4.1, so pick per API
+    // (ANGLE, the default on Windows, only exports the latter).
+    private void ClearDepthToFar()
+    {
+        if (_isEs)
+        {
+            _gl.ClearDepth(1f);
+        }
+        else
+        {
+            _gl.ClearDepth(1.0);
+        }
     }
 
     private static uint Pack(PickKind kind, int body) => (uint)kind << 30 | (uint)(body & 0x3FF) << 20;

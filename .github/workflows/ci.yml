@@ -36,3 +36,35 @@ jobs:
           dotnet run enclosure.cs
           dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheese -o out/big.3mf -p pcb_w=80mm
           cd ../bracket && dotnet run bracket.cs
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # vcpkg's binary cache: OCCT takes the better part of an hour to build from scratch.
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('native/vcpkg.json') }}
+
+      - name: Build native shims
+        run: powershell -ExecutionPolicy Bypass -File native/build.ps1
+
+      - name: Build
+        run: dotnet build
+
+      - name: Test
+        run: dotnet test --no-build
+
+      - name: Example script
+        working-directory: examples/pcb-enclosure
+        run: |
+          dotnet run enclosure.cs
+          dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheese -o out/big.3mf -p pcb_w=80mm
+          cd ../bracket; dotnet run bracket.cs

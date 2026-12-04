@@ -1,4 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
+
+# Windows: dependencies come from vcpkg (native/vcpkg.json), linked statically into the
+# shims so each shim is a single DLL that needs nothing but the MSVC runtime.
+if(WIN32 AND NOT DEFINED VCPKG_TARGET_TRIPLET)
+    set(VCPKG_TARGET_TRIPLET x64-windows-static-md CACHE STRING "")
+endif()
+if(WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT})
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "")
+endif()
+
 project(CheeseCADNative LANGUAGES CXX)
 
 # C++23: upstream PlaneGCS uses std::unreachable.
@@ -12,8 +22,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Every shim lands in build/lib so the .NET projects can pick them up from one place.
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+# ($<0:> keeps multi-config generators such as Visual Studio from adding a Release/ folder.)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/$<0:>)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/$<0:>)
 # Find sibling shims and OCCT next to the library at runtime.
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 
@@ -71,3 +82,12 @@ foreach(target cheese_gcs cheese_occt)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     endif()
 endforeach()
+
+if(MSVC)
+    # UTF-8 sources; M_PI; no min/max macros from windows.h.
+    foreach(target planegcs cheese_gcs cheese_occt)
+        target_compile_options(${target} PRIVATE /utf-8 /bigobj)
+        target_compile_definitions(${target} PRIVATE _USE_MATH_DEFINES NOMINMAX)
+    endforeach()
+    target_compile_options(planegcs PRIVATE /W0)
+endif()

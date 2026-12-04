@@ -6,7 +6,7 @@ namespace CheeseCAD.App;
 
 /// <summary>
 /// User settings, stored as JSON in <c>$XDG_CONFIG_HOME/cheesecad/settings.json</c>
-/// (<c>~/.config/cheesecad</c>). Unknown or broken files fall back to defaults.
+/// (<c>~/.config/cheesecad</c>), or <c>%APPDATA%\CheeseCAD</c> on Windows. Unknown or broken files fall back to defaults.
 /// </summary>
 public sealed class Settings
 {
@@ -46,6 +46,10 @@ public sealed class Settings
     {
         get
         {
+            if (OperatingSystem.IsWindows())
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CheeseCAD");
+            }
             var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
             if (string.IsNullOrEmpty(config))
             {
@@ -99,7 +103,7 @@ public sealed class Settings
 
 /// <summary>
 /// Autosave for crash recovery: unsaved work is written to
-/// <c>$XDG_DATA_HOME/cheesecad/recovery</c> (<c>~/.local/share/...</c>) now and then, and
+/// <c>$XDG_DATA_HOME/cheesecad/recovery</c> (<c>~/.local/share/...</c>; <c>%LOCALAPPDATA%\CheeseCAD\recovery</c> on Windows) now and then, and
 /// removed when the document is saved or closed normally. Files left behind after a
 /// crash are offered for recovery at the next start.
 /// </summary>
@@ -113,6 +117,10 @@ public static class Recovery
     {
         get
         {
+            if (OperatingSystem.IsWindows())
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CheeseCAD", "recovery");
+            }
             var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
             if (string.IsNullOrEmpty(data))
             {

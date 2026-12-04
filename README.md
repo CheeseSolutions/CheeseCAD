@@ -57,6 +57,25 @@ dotnet run --project src/CheeseCAD.Cli -- help
 The native shims (`native/build/lib/*.so`) must be built before the .NET projects;
 the build copies them next to every assembly that needs them.
 
+## Building (Windows)
+
+Needs Visual Studio 2022 or newer (or its Build Tools) with the *Desktop development
+with C++* workload, which brings MSVC, CMake and vcpkg, plus the .NET 10 SDK.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native/build.ps1
+
+dotnet build
+dotnet test
+dotnet run --project src/CheeseCAD.App
+```
+
+`native/build.ps1` finds Visual Studio's CMake and vcpkg (or uses `VCPKG_ROOT`), builds
+OCCT, Eigen and Boost from [native/vcpkg.json](native/vcpkg.json) on the first run
+(this takes a while; later runs reuse vcpkg's binary cache), and links them statically
+into `native/build/lib/cheese_occt.dll` and `cheese_gcs.dll`. Settings live in
+`%APPDATA%\CheeseCAD`, crash-recovery files in `%LOCALAPPDATA%\CheeseCAD\recovery`.
+
 The app opens `.cheese` files (command line or File ▸ Open), shows the model with its
 parameters, sketches and timeline, and reloads the file when a script rewrites it.
 Parameters can be edited in place (undoable).

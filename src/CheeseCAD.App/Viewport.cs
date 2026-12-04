@@ -395,9 +395,18 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnOpenGlInit(GlInterface gl)
     {
-        var silk = GL.GetApi(gl.GetProcAddress);
-        _renderer = new SceneRenderer(silk);
-        GlReady?.Invoke($"{_renderer.Renderer} · {_renderer.Version}");
+        try
+        {
+            var silk = GL.GetApi(gl.GetProcAddress);
+            _renderer = new SceneRenderer(silk);
+            GlReady?.Invoke($"{_renderer.Renderer} · {_renderer.Version}");
+        }
+        catch (Exception e)
+        {
+            // Avalonia swallows exceptions from here, leaving a blank viewport with no clue why.
+            Console.Error.WriteLine($"Viewport GL init failed: {e}");
+            GlReady?.Invoke($"OpenGL init failed: {e.Message}");
+        }
     }
 
     protected override void OnOpenGlDeinit(GlInterface gl)

@@ -1,16 +1,25 @@
 <Project>
   <!--
-    Copies a CMake-built native shim (native/build/lib/lib<name>.so) next to the
-    assembly, and on to everything that references it.
+    Copies a CMake-built native shim (native/build/lib/lib<name>.so, or <name>.dll on
+    Windows) next to the assembly, and on to everything that references it.
     Usage in a .csproj: <CheeseNativeLibrary Include="cheese_occt" />
   -->
+  <PropertyGroup>
+    <_CheeseNativePrefix Condition="'$(OS)' == 'Windows_NT'"></_CheeseNativePrefix>
+    <_CheeseNativeSuffix Condition="'$(OS)' == 'Windows_NT'">.dll</_CheeseNativeSuffix>
+    <_CheeseNativePrefix Condition="'$(OS)' != 'Windows_NT'">lib</_CheeseNativePrefix>
+    <_CheeseNativeSuffix Condition="'$(OS)' != 'Windows_NT'">.so</_CheeseNativeSuffix>
+    <_CheeseNativeBuildHint Condition="'$(OS)' == 'Windows_NT'">powershell -ExecutionPolicy Bypass -File native/build.ps1</_CheeseNativeBuildHint>
+    <_CheeseNativeBuildHint Condition="'$(OS)' != 'Windows_NT'">cmake -S native -B native/build &amp;&amp; cmake --build native/build</_CheeseNativeBuildHint>
+  </PropertyGroup>
+
   <Target Name="CheeseAddNativeLibraries" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
-      <_CheeseNativeFile Include="@(CheeseNativeLibrary->'$(CheeseNativeDir)lib%(Identity).so')" />
+      <_CheeseNativeFile Include="@(CheeseNativeLibrary->'$(CheeseNativeDir)$(_CheeseNativePrefix)%(Identity)$(_CheeseNativeSuffix)')" />
       <None Include="@(_CheeseNativeFile)" Condition="Exists('%(Identity)')"
             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
     <Warning Condition="!Exists('%(_CheeseNativeFile.Identity)')"
-             Text="Native library %(_CheeseNativeFile.Identity) not found. Build it first: cmake -S native -B native/build &amp;&amp; cmake --build native/build" />
+             Text="Native library %(_CheeseNativeFile.Identity) not found. Build it first: $(_CheeseNativeBuildHint)" />
   </Target>
 </Project>
