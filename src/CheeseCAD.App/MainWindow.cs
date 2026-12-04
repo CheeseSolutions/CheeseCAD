@@ -67,6 +67,35 @@ public sealed class MainWindow : Window
     private string? _message;
     private bool _fitOnNextBuild = true;
 
+    /// <summary>
+    /// Without the native shims the app starts but dies on the first solve or kernel call,
+    /// typically in the middle of an edit; say so up front instead.
+    /// </summary>
+    private async Task WarnAboutMissingNativeLibraries()
+    {
+        var missing = new List<string>();
+        foreach (var (name, assembly) in new[] { ("cheese_occt", typeof(KernelException).Assembly), ("cheese_gcs", typeof(Sketch.ConstraintSystem).Assembly) })
+        {
+            if (System.Runtime.InteropServices.NativeLibrary.TryLoad(name, assembly, null, out var handle))
+            {
+                System.Runtime.InteropServices.NativeLibrary.Free(handle);
+            }
+            else
+            {
+                missing.Add(name);
+            }
+        }
+        if (missing.Count > 0)
+        {
+            var hint = OperatingSystem.IsWindows()
+                ? "powershell -ExecutionPolicy Bypass -File native/build.ps1"
+                : "cmake -S native -B native/build && cmake --build native/build";
+            await Dialogs.Ask(this, "Native libraries missing",
+                $"Could not load {string.Join(" and ", missing)}. Modelling and sketching will fail until they are built:\n\n{hint}\n\nthen rebuild the app.",
+                "OK");
+        }
+    }
+
     public MainWindow(string? path)
     {
         Width = 1400;
@@ -92,6 +121,7 @@ public sealed class MainWindow : Window
         RestartAutosave();
         Opened += async (_, _) =>
         {
+            await WarnAboutMissingNativeLibraries();
             await AskToTrustScripts();
             await OfferRecovery();
         };
