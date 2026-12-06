@@ -138,7 +138,7 @@ public sealed class MainWindow : Window
         else
         {
             Attach(_session);
-            ShowMessage("Open a design with File ▸ Open (Ctrl+O), or run an example script and open its .cheese file.");
+            ShowMessage("Open a design with File ▸ Open (Ctrl+O), or run an example script and open its .cheesecad file.");
         }
     }
 
@@ -759,7 +759,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static readonly FilePickerFileType CheeseFiles = new("CheeseCAD design") { Patterns = ["*.cheese", "*.json"] };
+    private static readonly FilePickerFileType CheeseFiles = new("CheeseCAD design") { Patterns = ["*.cheesecad", "*.json"] };
 
     private async Task OpenDialog()
     {
@@ -784,7 +784,7 @@ public sealed class MainWindow : Window
                 Title = "Save design",
                 DefaultExtension = "cheese",
                 FileTypeChoices = [CheeseFiles],
-                SuggestedFileName = path is null ? "design.cheese" : Path.GetFileName(path),
+                SuggestedFileName = path is null ? "design.cheesecad" : Path.GetFileName(path),
             });
             path = file?.TryGetLocalPath();
             if (path is null)

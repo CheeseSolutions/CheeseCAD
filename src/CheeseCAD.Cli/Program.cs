@@ -9,7 +9,7 @@ using CheeseCAD.Model.Regeneration;
 namespace CheeseCAD.Cli;
 
 /// <summary>
-/// Headless CheeseCAD: inspect, re-parameterise and export .cheese designs.
+/// Headless CheeseCAD: inspect, re-parameterise and export .cheesecad designs.
 /// </summary>
 internal static class Program
 {
@@ -17,9 +17,9 @@ internal static class Program
         CheeseCAD command line
 
         Usage:
-          cheese info   <design.cheese> [-p name=value]...
-          cheese export <design.cheese> -o <out.step|.stl|.3mf|.brep>... [-p name=value]... [--quality draft|normal|fine]
-          cheese set    <design.cheese> name=value...
+          cheese info   <design.cheesecad> [-p name=value]...
+          cheese export <design.cheesecad> -o <out.step|.stl|.3mf|.brep>... [-p name=value]... [--quality draft|normal|fine]
+          cheese set    <design.cheesecad> name=value...
 
         Options:
           -p, --param name=value   Override a parameter for this run (e.g. -p wall=3mm -p "w=pcb_w + 10")

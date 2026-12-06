@@ -243,7 +243,7 @@ public sealed class Design
         return result;
     }
 
-    /// <summary>Saves the design (timeline and parameters) as a .cheese file for the app and the CLI.</summary>
+    /// <summary>Saves the design (timeline and parameters) as a .cheesecad file for the app and the CLI.</summary>
     public void Save(string path) => Document.Save(path);
 }
 

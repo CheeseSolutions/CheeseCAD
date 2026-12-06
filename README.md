@@ -50,7 +50,7 @@ cmake --build native/build -j$(nproc)
 
 dotnet build
 dotnet test
-dotnet run --project src/CheeseCAD.App -- examples/pcb-enclosure/out/enclosure.cheese
+dotnet run --project src/CheeseCAD.App -- examples/pcb-enclosure/out/enclosure.cheesecad
 dotnet run --project src/CheeseCAD.Cli -- help
 ```
 
@@ -76,7 +76,7 @@ OCCT, Eigen and Boost from [native/vcpkg.json](native/vcpkg.json) on the first r
 into `native/build/lib/cheese_occt.dll` and `cheese_gcs.dll`. Settings live in
 `%APPDATA%\CheeseCAD`, crash-recovery files in `%LOCALAPPDATA%\CheeseCAD\recovery`.
 
-The app opens `.cheese` files (command line or File ▸ Open), shows the model with its
+The app opens `.cheesecad` files (command line or File ▸ Open), shows the model with its
 parameters, sketches and timeline, and reloads the file when a script rewrites it.
 Parameters can be edited in place (undoable).
 
@@ -170,7 +170,7 @@ Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographi
 switches the projection.
 
 File ▸ Import (Ctrl+I) adds a STEP/BREP file as a base feature (one body per
-solid, movable, stored inside the `.cheese`). File ▸ Export picks STL, 3MF, STEP
+solid, movable, stored inside the `.cheesecad`). File ▸ Export picks STL, 3MF, STEP
 or BREP, the mesh quality, which bodies, and one file or one per body, then
 reports triangle counts and whether each mesh is watertight.
 
@@ -202,7 +202,7 @@ file rebinds them.
 
 - AppImage: `packaging/appimage/build-appimage.sh` builds a self-contained AppDir
   (with OCCT and TBB) in `artifacts/appimage`, and packs it if `appimagetool` is
-  on PATH. `CheeseCAD-x86_64.AppImage cli info part.cheese` runs the CLI.
+  on PATH. `CheeseCAD-x86_64.AppImage cli info part.cheesecad` runs the CLI.
 - Flatpak: `packaging/flatpak/` (manifest written, not yet built; see its README).
 
 ## Licence

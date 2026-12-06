@@ -132,7 +132,7 @@ public static class Recovery
 
     /// <summary>A recovery file name for this run of the app (unique per process).</summary>
     public static string NewSlot() =>
-        Path.Combine(Directory, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.cheese");
+        Path.Combine(Directory, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.cheesecad");
 
     public static void Write(string slot, Document document, string? originalPath)
     {
@@ -161,7 +161,7 @@ public static class Recovery
             return [];
         }
         var entries = new List<Entry>();
-        foreach (var file in System.IO.Directory.GetFiles(Directory, "*.cheese"))
+        foreach (var file in System.IO.Directory.GetFiles(Directory, "*.cheesecad"))
         {
             // Another CheeseCAD still running owns its file.
             if (Path.GetFileNameWithoutExtension(file).Split('-') is [_, _, var pid] && int.TryParse(pid, out var id) && IsRunning(id))

@@ -11,14 +11,14 @@ dotnet run enclosure.cs          # writes out/enclosure.{3mf,step,stl,cheese}
 Look at the result, with live reload whenever the script is re-run:
 
 ```sh
-dotnet run --project ../../src/CheeseCAD.App -- out/enclosure.cheese
+dotnet run --project ../../src/CheeseCAD.App -- out/enclosure.cheesecad
 ```
 
 Change parameters without touching the script:
 
 ```sh
-dotnet run --project ../../src/CheeseCAD.Cli -- info out/enclosure.cheese -p pcb_w=80mm
-dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheese -o big.3mf -p pcb_w=80mm
+dotnet run --project ../../src/CheeseCAD.Cli -- info out/enclosure.cheesecad -p pcb_w=80mm
+dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -o big.3mf -p pcb_w=80mm
 ```
 
 ## Editor support

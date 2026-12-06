@@ -12,15 +12,15 @@ Not yet built end to end (needs `flatpak-builder` and network for the first buil
 
    (and once more for `src/CheeseCAD.Cli/CheeseCAD.Cli.csproj`, merging the two JSON arrays).
 
-2. Fill in the Boost tarball checksum in `io.github.cheesecad.CheeseCAD.yml`.
+2. Fill in the Boost tarball checksum in `io.github.CheeseSolutions.CheeseCAD.yml`.
 
 3. Build and install for the current user:
 
    ```sh
    sudo dnf install flatpak-builder
    flatpak install --user flathub org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.dotnet10//25.08
-   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.cheesecad.CheeseCAD.yml
-   flatpak run io.github.cheesecad.CheeseCAD
+   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.CheeseSolutions.CheeseCAD.yml
+   flatpak run io.github.CheeseSolutions.CheeseCAD
    ```
 
 The AppImage (`packaging/appimage/build-appimage.sh`) is the tested route for now.

@@ -96,7 +96,7 @@ Only part modelling ships first, but these are fixed now so later workspaces fit
 
 ## File format
 
-`.cheese` is a zip archive:
+`.cheesecad` is a zip archive:
 
 - `document.json` — versioned, namespaced sections (System.Text.Json)
 - `cache/*.brep` — optional cached feature results, for fast reopen

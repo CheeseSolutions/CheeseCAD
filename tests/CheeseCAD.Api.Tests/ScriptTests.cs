@@ -66,7 +66,7 @@ public sealed class ScriptTests
     [Fact]
     public void Scripts_from_files_run_only_when_trusted()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"cheesecad-script-{Guid.NewGuid():N}.cheese");
+        var path = Path.Combine(Path.GetTempPath(), $"cheesecad-script-{Guid.NewGuid():N}.cheesecad");
         try
         {
             var doc = new Document();
