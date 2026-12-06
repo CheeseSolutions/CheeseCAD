@@ -218,7 +218,7 @@ public sealed class ModelTests : IDisposable
         var (doc, _, _, _) = Block();
         var json = doc.ToJson().TrimEnd('}') + ", \"manufacture\": { \"setups\": [1, 2] } }";
         doc = Document.FromJson(json);
-        var path = Path.Combine(_dir, "block.cheese");
+        var path = Path.Combine(_dir, "block.cheesecad");
 
         doc.Save(path);
         var loaded = Document.Load(path);

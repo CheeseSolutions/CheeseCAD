@@ -40,7 +40,7 @@ RUN
 chmod +x "$appdir/AppRun"
 ln -s ../lib/cheesecad/CheeseCAD.App "$appdir/usr/bin/cheesecad"
 
-id=io.github.cheesecad.CheeseCAD
+id=io.github.CheeseSolutions.CheeseCAD
 cp "$root/packaging/linux/$id.desktop" "$appdir/usr/share/applications/"
 cp "$root/packaging/linux/$id.desktop" "$appdir/"
 cp "$root/packaging/linux/cheesecad.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$id.svg"

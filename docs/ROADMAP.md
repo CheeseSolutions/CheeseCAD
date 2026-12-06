@@ -36,7 +36,7 @@ Result: `examples/pcb-enclosure/enclosure.cs` (16 features, rebuilds in ~120 ms)
 OrcaSlicer reads both bodies of the 3MF as manifold with matching volumes.
 Scripts are .NET 10 file-based apps (`dotnet run script.cs` with `#:project`), so
 the CLI doesn't need to host Roslyn yet; in-app scripting (Roslyn) stays in M6.
-Not done yet: cached BREP results inside `.cheese` (regeneration is fast enough so
+Not done yet: cached BREP results inside `.cheesecad` (regeneration is fast enough so
 far), STEP export with per-body names.
 
 ## M2 — Constraint sketcher core (headless) ✅ (2026-12-03)
@@ -62,7 +62,7 @@ dimensions.
   (configurable).
 - GPU ID-buffer picking for faces/edges/vertices with hover highlight and
   selection filters.
-- Open/save `.cheese`; auto-reload when an external script changes (live code-CAD
+- Open/save `.cheesecad`; auto-reload when an external script changes (live code-CAD
   loop).
 
 Result: browser (bodies with visibility, sketches with DOF, planes), editable and

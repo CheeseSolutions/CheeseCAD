@@ -8,7 +8,7 @@ namespace CheeseCAD.Model;
 /// Binary content a document carries besides its JSON (imported geometry, ...), stored
 /// under content-derived names (<c>{sha256}.brep</c>) so features can refer to it by
 /// name, undo never has to copy it, and identical imports are stored once. Saved as
-/// <c>attachments/{name}</c> entries of the <c>.cheese</c> zip. Thread-safe.
+/// <c>attachments/{name}</c> entries of the <c>.cheesecad</c> zip. Thread-safe.
 /// </summary>
 public sealed class AttachmentStore
 {

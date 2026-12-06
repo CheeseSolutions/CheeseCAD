@@ -3,7 +3,7 @@
   <mime-type type="application/x-cheesecad">
     <comment>CheeseCAD design</comment>
     <sub-class-of type="application/zip"/>
-    <glob pattern="*.cheese"/>
-    <icon name="io.github.cheesecad.CheeseCAD"/>
+    <glob pattern="*.cheesecad"/>
+    <icon name="io.github.CheeseSolutions.CheeseCAD"/>
   </mime-type>
 </mime-info>

@@ -4,7 +4,7 @@
 //
 // Run:   dotnet run enclosure.cs
 // Then:  open out/enclosure.3mf in a slicer, or re-export with other parameters:
-//        dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheese -o big.3mf -p pcb_w=80mm
+//        dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -o big.3mf -p pcb_w=80mm
 using CheeseCAD.Api;
 
 var d = new Design();
@@ -91,7 +91,7 @@ Directory.CreateDirectory("out");
 var result = d.Export("out/enclosure.3mf");
 d.Export("out/enclosure.step");
 d.Export("out/enclosure.stl");
-d.Save("out/enclosure.cheese");
+d.Save("out/enclosure.cheesecad");
 
 Console.WriteLine(result);
 foreach (var f in result.Regen.Features)

@@ -18,7 +18,7 @@ public sealed class ImportTests : IDisposable
     }
 
     [Theory]
-    [InlineData("design.cheese")]
+    [InlineData("design.cheesecad")]
     [InlineData("design.json")]
     public void Imported_step_survives_save_and_load_without_the_source(string fileName)
     {
@@ -59,7 +59,7 @@ public sealed class ImportTests : IDisposable
         var doc = new Document();
         doc.Transact("Import", () => doc.Root.Add(ImportFeature.FromFile(doc, Step("a.step", Shape.Box(Vec3.Zero, 1, 1, 1)))));
         doc.Undo();
-        var saved = Path.Combine(_dir, "empty.cheese");
+        var saved = Path.Combine(_dir, "empty.cheesecad");
         doc.Save(saved);
         Assert.Empty(Document.Load(saved).Attachments.Names);
     }

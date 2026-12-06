@@ -113,7 +113,7 @@ public sealed class DesignTests
     [Fact]
     public void Saved_design_reopens_identically()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"cheesecad-api-{Guid.NewGuid():N}.cheese");
+        var path = Path.Combine(Path.GetTempPath(), $"cheesecad-api-{Guid.NewGuid():N}.cheesecad");
         try
         {
             var d = new Design();

@@ -60,6 +60,6 @@ d.Fillet(bracket.SideFacesOf(legTop).EdgesWith(bracket.SideFacesOf(upInner)), 3)
 
 Directory.CreateDirectory("out");
 var result = d.Export("out/bracket.3mf");
-d.Save("out/bracket.cheese");
+d.Save("out/bracket.cheesecad");
 Console.WriteLine(result);
 Console.WriteLine($"Profile sketch: {result.SketchStatus(profile).DegreesOfFreedom} degrees of freedom left");

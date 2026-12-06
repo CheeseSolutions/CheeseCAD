@@ -1,5 +1,5 @@
 # Flatpak build of CheeseCAD (see packaging/flatpak/README.md).
-app-id: io.github.cheesecad.CheeseCAD
+app-id: io.github.CheeseSolutions.CheeseCAD
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
@@ -97,9 +97,9 @@ modules:
       - mkdir -p /app/bin
       - ln -s ../lib/cheesecad/CheeseCAD.App /app/bin/cheesecad
       - ln -s ../lib/cheesecad/cheese /app/bin/cheese
-      - install -Dm644 packaging/linux/io.github.cheesecad.CheeseCAD.desktop -t /app/share/applications
-      - install -Dm644 packaging/linux/cheesecad.svg /app/share/icons/hicolor/scalable/apps/io.github.cheesecad.CheeseCAD.svg
-      - install -Dm644 packaging/linux/io.github.cheesecad.CheeseCAD.mime.xml /app/share/mime/packages/io.github.cheesecad.CheeseCAD.xml
+      - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.desktop -t /app/share/applications
+      - install -Dm644 packaging/linux/cheesecad.svg /app/share/icons/hicolor/scalable/apps/io.github.CheeseSolutions.CheeseCAD.svg
+      - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.mime.xml /app/share/mime/packages/io.github.CheeseSolutions.CheeseCAD.xml
     sources:
       - type: dir
         path: ../..

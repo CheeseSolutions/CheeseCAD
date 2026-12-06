@@ -10,7 +10,7 @@ namespace CheeseCAD.Model;
 /// <summary>
 /// A CheeseCAD document: user parameters and a root component with its timeline.
 /// Changes made through <see cref="Transact"/> can be undone. Saved as a
-/// <c>.cheese</c> zip containing <c>document.json</c> (or as plain <c>.json</c>).
+/// <c>.cheesecad</c> zip containing <c>document.json</c> (or as plain <c>.json</c>).
 /// </summary>
 public sealed class Document
 {
@@ -214,7 +214,7 @@ public sealed class Document
         return document;
     }
 
-    /// <summary>Saves as a <c>.cheese</c> archive, or as plain JSON if the path ends in <c>.json</c>.</summary>
+    /// <summary>Saves as a <c>.cheesecad</c> archive, or as plain JSON if the path ends in <c>.json</c>.</summary>
     public void Save(string path)
     {
         var json = ToJson();
