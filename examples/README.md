@@ -5,7 +5,7 @@ single-file app; build the native libraries once first (see the main README):
 
 ```sh
 cd examples/pcb-enclosure
-dotnet run enclosure.cs          # writes out/enclosure.{3mf,step,stl,cheese}
+dotnet run enclosure.cs          # writes out/enclosure.{3mf,step,stl,cheesecad}
 ```
 
 Look at the result, with live reload whenever the script is re-run:
@@ -63,7 +63,7 @@ Available: `Coincident`, `Concentric`, `PointOn`, `Horizontal`, `Vertical`,
 `Parallel`, `Perpendicular`, `Tangent`, `Equal`, `Midpoint`, `Symmetric`, `Fix`, and
 the dimensions `Distance`, `Length`, `HorizontalDistance`, `VerticalDistance`,
 `Radius`, `Diameter`, `Angle`. `result.SketchStatus(sketch).DegreesOfFreedom` (or
-`cheese info`) tells you whether a sketch is fully constrained; conflicting
+`cheesecad info`) tells you whether a sketch is fully constrained; conflicting
 constraints fail the sketch with their ids in the message.
 
 Faces and edges are selected by *what made them* (`block.EndFaces`,

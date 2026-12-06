@@ -95,8 +95,7 @@ modules:
       - dotnet publish src/CheeseCAD.App -c Release -r linux-x64 --self-contained --no-restore -o /app/lib/cheesecad
       - dotnet publish src/CheeseCAD.Cli -c Release -r linux-x64 --self-contained --no-restore -o /app/lib/cheesecad
       - mkdir -p /app/bin
-      - ln -s ../lib/cheesecad/CheeseCAD.App /app/bin/cheesecad
-      - ln -s ../lib/cheesecad/cheese /app/bin/cheese
+      - ln -s ../lib/cheesecad/cheesecad /app/bin/cheesecad
       - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.desktop -t /app/share/applications
       - install -Dm644 packaging/linux/cheesecad.svg /app/share/icons/hicolor/scalable/apps/io.github.CheeseSolutions.CheeseCAD.svg
       - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.mime.xml /app/share/mime/packages/io.github.CheeseSolutions.CheeseCAD.xml

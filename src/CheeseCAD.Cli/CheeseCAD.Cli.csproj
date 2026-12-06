@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>CheeseCAD.Cli</RootNamespace>
-    <AssemblyName>cheese</AssemblyName>
+    <AssemblyName>cheesecad</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
