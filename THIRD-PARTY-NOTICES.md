@@ -1,8 +1,8 @@
 # Third-party notices
 
 CheeseCAD is licensed under GPL-3.0-or-later (see `LICENSE`). Builds of CheeseCAD include the components below, each
-under its own license. Their license texts follow the table. LGPL components (OCCT, PlaneGCS) stay dynamically linked
-or are built from the source in this repository, so they can be replaced.
+under its own license. Their license texts follow the table. The LGPL components (OCCT, PlaneGCS) can be replaced: they
+are linked dynamically or built into CheeseCAD's native shims, whose source is in this repository.
 
 | Component | License | Source |
 |---|---|---|
@@ -33,7 +33,7 @@ or are built from the source in this repository, so they can be replaced.
 
 License: LGPL-2.1 with the Open CASCADE exception 1.0. Source: https://github.com/Open-Cascade-SAS/OCCT
 
-CheeseCAD makes use of facilities provided by the Open CASCADE Technology software. OCCT is linked dynamically (`libTK*.so`, `TK*.dll`) and can be replaced. The full LGPL-2.1 text follows the exception.
+CheeseCAD makes use of facilities provided by the Open CASCADE Technology software. On Linux OCCT is linked dynamically (`libTK*.so`); the Windows build currently links it statically into `cheese_occt.dll`, which can be rebuilt from this repository against a modified OCCT (`native/build.ps1`). The full LGPL-2.1 text follows the exception.
 
 ```
 Open CASCADE exception (version 1.0) to GNU LGPL version 2.1.
