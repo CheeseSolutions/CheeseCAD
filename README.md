@@ -202,7 +202,7 @@ file rebinds them.
 
 - AppImage: `packaging/appimage/build-appimage.sh` builds a self-contained AppDir
   (with OCCT and TBB) in `artifacts/appimage`, and packs it if `appimagetool` is
-  on PATH. `CheeseCAD-x86_64.AppImage cli info part.cheesecad` runs the CLI.
+  on PATH. `CheeseCAD-x86_64.AppImage info part.cheesecad` runs the CLI.
 - Flatpak: `packaging/flatpak/` (manifest written, not yet built; see its README).
 
 ## Licence

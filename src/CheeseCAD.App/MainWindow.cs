@@ -782,7 +782,7 @@ public sealed class MainWindow : Window
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Save design",
-                DefaultExtension = "cheese",
+                DefaultExtension = "cheesecad",
                 FileTypeChoices = [CheeseFiles],
                 SuggestedFileName = path is null ? "design.cheesecad" : Path.GetFileName(path),
             });

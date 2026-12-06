@@ -50,7 +50,7 @@ far), STEP export with per-body names.
 
 Result: all of the above, plus concentric and sketch points; `examples/bracket` is a
 rough outline made exact by constraints and parameter-bound dimensions (0 DOF), and
-`cheese info` reports each sketch's freedom. Decisions in ADR 0007. Not yet: per-entity
+`cheesecad info` reports each sketch's freedom. Decisions in ADR 0007. Not yet: per-entity
 constrained/unconstrained status (needed for M4 colouring), driven (reference)
 dimensions.
 

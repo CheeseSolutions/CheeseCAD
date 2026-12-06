@@ -33,12 +33,11 @@ cat > "$appdir/AppRun" <<'RUN'
 here="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$here/usr/lib/cheesecad${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/cheesecad"
-# `cheesecad.AppImage cli ...` runs the command-line tool.
-if [ "$1" = "cli" ]; then shift; exec "$here/usr/lib/cheesecad/cheese" "$@"; fi
-exec "$here/usr/lib/cheesecad/CheeseCAD.App" "$@"
+# One command: no arguments or a design opens the app; info/export/set run headless.
+exec "$here/usr/lib/cheesecad/cheesecad" "$@"
 RUN
 chmod +x "$appdir/AppRun"
-ln -s ../lib/cheesecad/CheeseCAD.App "$appdir/usr/bin/cheesecad"
+ln -s ../lib/cheesecad/cheesecad "$appdir/usr/bin/cheesecad"
 
 id=io.github.CheeseSolutions.CheeseCAD
 cp "$root/packaging/linux/$id.desktop" "$appdir/usr/share/applications/"

@@ -9,17 +9,19 @@ using CheeseCAD.Model.Regeneration;
 namespace CheeseCAD.Cli;
 
 /// <summary>
-/// Headless CheeseCAD: inspect, re-parameterise and export .cheesecad designs.
+/// The <c>cheesecad</c> command: opens the app, or, given a verb, works headless
+/// (inspect, re-parameterise and export .cheesecad designs).
 /// </summary>
 internal static class Program
 {
     private const string Usage = """
-        CheeseCAD command line
+        CheeseCAD
 
         Usage:
-          cheese info   <design.cheesecad> [-p name=value]...
-          cheese export <design.cheesecad> -o <out.step|.stl|.3mf|.brep>... [-p name=value]... [--quality draft|normal|fine]
-          cheese set    <design.cheesecad> name=value...
+          cheesecad [design.cheesecad]   Open the app (and the design)
+          cheesecad info   <design.cheesecad> [-p name=value]...
+          cheesecad export <design.cheesecad> -o <out.step|.stl|.3mf|.brep>... [-p name=value]... [--quality draft|normal|fine]
+          cheesecad set    <design.cheesecad> name=value...
 
         Options:
           -p, --param name=value   Override a parameter for this run (e.g. -p wall=3mm -p "w=pcb_w + 10")
@@ -31,8 +33,17 @@ internal static class Program
         with `dotnet run script.cs` (see examples/).
         """;
 
+    /// <summary>The app's executable, published next to this one.</summary>
+    private static readonly string AppPath =
+        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "CheeseCAD.App.exe" : "CheeseCAD.App");
+
     public static int Main(string[] args)
     {
+        // No verb: open the app. A first argument that is not a verb or an option is a design to open.
+        if (args is [] || (args[0] is not ("info" or "export" or "set" or "help") && !args[0].StartsWith('-')))
+        {
+            return OpenApp(args);
+        }
         Scripting.RoslynScriptHost.Install();
         try
         {
@@ -52,6 +63,29 @@ internal static class Program
             Console.Error.WriteLine($"error: {e.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Runs the app with <paramref name="args"/> and returns its exit code. The app is a separate
+    /// executable because a Windows GUI program cannot write to the console it was started from.
+    /// This command waits for it: a Flatpak sandbox ends, and an AppImage is unmounted, when the
+    /// first process exits.
+    /// </summary>
+    private static int OpenApp(string[] args)
+    {
+        if (!File.Exists(AppPath))
+        {
+            Console.Error.WriteLine($"error: the CheeseCAD app is not installed next to this command ({AppPath}).");
+            return 1;
+        }
+        var start = new System.Diagnostics.ProcessStartInfo(AppPath) { UseShellExecute = false };
+        foreach (var arg in args)
+        {
+            start.ArgumentList.Add(arg);
+        }
+        using var app = System.Diagnostics.Process.Start(start)!;
+        app.WaitForExit();
+        return app.ExitCode;
     }
 
     private static int Help(int code)
@@ -84,7 +118,7 @@ internal static class Program
                     options = options with { Quality = MeshQuality.Named(Next()) };
                     break;
                 default:
-                    throw new ArgumentException($"Unknown option '{args[i]}'. Run 'cheese help'.");
+                    throw new ArgumentException($"Unknown option '{args[i]}'. Run 'cheesecad help'.");
             }
         }
         return options;
