@@ -16,7 +16,7 @@ simulation can be added as workspaces without rewriting the core.
 | UI toolkit | Avalonia 12 | [ADR-0004](adr/0004-avalonia-own-renderer.md) |
 | Viewport | Own OpenGL renderer (Silk.NET bindings) inside an Avalonia control | [ADR-0004](adr/0004-avalonia-own-renderer.md) |
 | Scripting | Roslyn; the public `CheeseCAD.Api` assembly | [ADR-0005](adr/0005-model-timeline-and-scripting.md) |
-| Licensing | LGPL-compatible dependencies only | [ADR-0006](adr/0006-licensing.md) |
+| Licensing | GPL-3.0-or-later; GPL-compatible dependencies only | [ADR-0006](adr/0006-licensing.md) |
 
 ## Repository layout
 

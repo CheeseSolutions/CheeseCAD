@@ -8,4 +8,8 @@
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
     <ProjectReference Include="../CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />
   </ItemGroup>
+  <!-- Licences travel with every build (AppImage, Flatpak, archives). -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../LICENSE;$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

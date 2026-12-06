@@ -27,4 +27,4 @@ Every commit needs a `Signed-off-by:` line (`git commit -s`). By adding it, you 
 right to submit it under the project's license. There is no CLA.
 
 ## License
-CheeseCAD is licensed under [LGPL-2.1-or-later](LICENSE). Your contributions are licensed the same way.
+CheeseCAD is licensed under [GPL-3.0-or-later](LICENSE). Your contributions are licensed the same way.

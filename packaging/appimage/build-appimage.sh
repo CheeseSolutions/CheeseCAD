@@ -46,7 +46,6 @@ cp "$root/packaging/linux/$id.desktop" "$appdir/"
 cp "$root/packaging/linux/cheesecad.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
 cp "$root/packaging/linux/cheesecad.svg" "$appdir/$id.svg"
 cp "$root/packaging/linux/$id.mime.xml" "$appdir/usr/share/mime/packages/$id.xml"
-cp "$root/LICENSE" "$appdir/usr/lib/cheesecad/LICENSE"
 
 echo "AppDir: $appdir ($(du -sh "$appdir" | cut -f1))"
 if command -v appimagetool >/dev/null; then
