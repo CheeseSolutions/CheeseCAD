@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- A cheese wedge: CheeseCAD's icon (LGPL-2.1-or-later, like the app) -->
+  <!-- A cheese wedge: CheeseCAD's icon (GPL-3.0-or-later, like the app) -->
   <path d="M28 104 L148 40 L228 104 Z" fill="#f7d774"/>
   <path d="M28 104 L228 104 L228 196 L28 196 Z" fill="#e9b93c"/>
   <path d="M148 40 L228 104 L228 196 Z" fill="#d6a42c" opacity="0"/>

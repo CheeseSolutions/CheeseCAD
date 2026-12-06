@@ -207,6 +207,8 @@ file rebinds them.
 
 ## Licence
 
-CheeseCAD is licensed under the GNU Lesser General Public License v2.1 or later
-(`LGPL-2.1-or-later`), see [LICENSE](LICENSE). The vendored PlaneGCS solver in
-`native/third_party/planegcs` is also LGPL-2.1-or-later (from FreeCAD).
+CheeseCAD is licensed under the GNU General Public License v3.0 or later
+(`GPL-3.0-or-later`), see [LICENSE](LICENSE). Versions before 2026-12-06 were
+LGPL-2.1-or-later. The vendored PlaneGCS solver in `native/third_party/planegcs`
+stays LGPL-2.1-or-later (from FreeCAD). Bundled third-party components and their
+licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
