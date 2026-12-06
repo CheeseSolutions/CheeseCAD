@@ -151,8 +151,7 @@ recent files, shortcut overrides, autosave and crash recovery, save prompts.
 AppImage script (AppDir tested; packing needs appimagetool), Flatpak manifest
 (not built yet).
 
-Not yet: dogfooding with real parts; Flatpak build; a window icon at runtime (the
-desktop file provides it once installed).
+Not yet: dogfooding with real parts; Flatpak build.
 
 ## After v0.1 (unplanned backlog)
 

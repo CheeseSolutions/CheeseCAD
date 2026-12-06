@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="packaging/linux/cheesecad.svg" width="128" alt="CheeseCAD icon">
+  <img src="packaging/icon/icon.svg" width="128" alt="CheeseCAD icon">
 
   # CheeseCAD
 

@@ -40,7 +40,7 @@ Prerequisites per OS: `docs/development.md`.
 | `src/CheeseCAD.App` | Avalonia shell: main window, ribbon, panels, sketch mode, feature dialogs, viewport |
 | `src/CheeseCAD.Cli` | The `cheesecad` command: runs the app, or `info`/`export`/`set` headless |
 | `tests/*` | One test project per library |
-| `packaging/` | AppImage script, Flatpak manifest, Linux desktop file and MIME type |
+| `packaging/` | App icon (`icon/icon.svg` is the master), AppImage script, Flatpak manifest, Linux desktop file and MIME type |
 
 Project references (no cycles): Model → Kernel, Sketch; Scripting → Model; Api → Model, Scripting;
 Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Scripting. The model never references the UI.

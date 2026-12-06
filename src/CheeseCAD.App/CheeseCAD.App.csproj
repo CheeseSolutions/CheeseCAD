@@ -18,6 +18,10 @@
     <ProjectReference Include="../CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />
     <ProjectReference Include="../CheeseCAD.Rendering/CheeseCAD.Rendering.csproj" />
   </ItemGroup>
+  <!-- The app icon (rendered from packaging/icon/icon.svg) for the window and the title bar. -->
+  <ItemGroup>
+    <AvaloniaResource Include="$(MSBuildThisFileDirectory)../../packaging/icon/icon.png" Link="Assets/icon.png" />
+  </ItemGroup>
   <!-- Licences travel with every build (AppImage, Flatpak, archives). -->
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../../LICENSE;$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />

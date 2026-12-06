@@ -42,8 +42,8 @@ ln -s ../lib/cheesecad/cheesecad "$appdir/usr/bin/cheesecad"
 id=io.github.CheeseSolutions.CheeseCAD
 cp "$root/packaging/linux/$id.desktop" "$appdir/usr/share/applications/"
 cp "$root/packaging/linux/$id.desktop" "$appdir/"
-cp "$root/packaging/linux/cheesecad.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
-cp "$root/packaging/linux/cheesecad.svg" "$appdir/$id.svg"
+cp "$root/packaging/icon/icon.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+cp "$root/packaging/icon/icon.svg" "$appdir/$id.svg"
 cp "$root/packaging/linux/$id.mime.xml" "$appdir/usr/share/mime/packages/$id.xml"
 
 echo "AppDir: $appdir ($(du -sh "$appdir" | cut -f1))"

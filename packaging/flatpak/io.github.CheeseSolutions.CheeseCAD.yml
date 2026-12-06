@@ -97,7 +97,7 @@ modules:
       - mkdir -p /app/bin
       - ln -s ../lib/cheesecad/cheesecad /app/bin/cheesecad
       - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.desktop -t /app/share/applications
-      - install -Dm644 packaging/linux/cheesecad.svg /app/share/icons/hicolor/scalable/apps/io.github.CheeseSolutions.CheeseCAD.svg
+      - install -Dm644 packaging/icon/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.CheeseSolutions.CheeseCAD.svg
       - install -Dm644 packaging/linux/io.github.CheeseSolutions.CheeseCAD.mime.xml /app/share/mime/packages/io.github.CheeseSolutions.CheeseCAD.xml
     sources:
       - type: dir
