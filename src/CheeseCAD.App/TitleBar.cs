@@ -32,14 +32,16 @@ public sealed class TitleBar : UserControl
 
     public TitleBar(Window window, Menu menu)
     {
-        var logo = new TextBlock
+        var logo = new Image
         {
-            Text = "🧀",
-            FontSize = 16,
+            Source = MainWindow.AppIcon,
+            Width = 18,
+            Height = 18,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 4, 0),
             IsHitTestVisible = false,
         };
+        RenderOptions.SetBitmapInterpolationMode(logo, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
         menu.VerticalAlignment = VerticalAlignment.Center;
         menu.Background = Brushes.Transparent;
         // The menu sits in the drag area but must get clicks itself.

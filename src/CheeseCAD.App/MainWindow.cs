@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -97,8 +99,12 @@ public sealed class MainWindow : Window
         }
     }
 
+    /// <summary>The app icon (packaging/icon/icon.png, rendered from icon.svg).</summary>
+    public static readonly Bitmap AppIcon = new(AssetLoader.Open(new Uri("avares://CheeseCAD.App/Assets/icon.png")));
+
     public MainWindow(string? path)
     {
+        Icon = new WindowIcon(AppIcon);
         Width = 1400;
         Height = 860;
         // Frameless look: our own title bar (menu, document name) replaces the system one;
