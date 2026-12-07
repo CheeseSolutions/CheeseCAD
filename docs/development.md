@@ -13,7 +13,7 @@ Code style comes from `.editorconfig`, and line endings (LF on every OS) from `.
 files: change them there, not here. Style breaks are build errors, also in the example scripts; `dotnet format
 CheeseCAD.slnx --severity warn` fixes them in the solution, and CI checks it with `--verify-no-changes`.
 
-`dotnet tool restore` then `dotnet cheese doctor` checks the repo against the CheeseHub standards (CI runs it too). An
+`dotnet tool restore` then `dotnet cheese doctor` checks the repo against the CheeseHub standards (CI runs it with `--strict`: any warning fails the build). An
 accepted deviation goes in `cheese.json` with its reason.
 
 ## Linux (Fedora)
