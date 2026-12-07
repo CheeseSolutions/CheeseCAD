@@ -2,8 +2,8 @@ using System.Globalization;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
-using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Regeneration;
 
 namespace CheeseCAD.Cli;

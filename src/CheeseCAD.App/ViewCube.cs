@@ -84,7 +84,8 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
             var ux = Project(face.Normal + face.U) - origin;
             var vy = Project(face.Normal + face.V) - origin;
             var text = new FormattedText(face.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                Typeface.Default, 10, Brushes.Black) { TextAlignment = TextAlignment.Left };
+                Typeface.Default, 10, Brushes.Black)
+            { TextAlignment = TextAlignment.Left };
             var unit = Scale;
             var m = new Matrix(ux.X / unit, ux.Y / unit, -vy.X / unit, -vy.Y / unit, origin.X, origin.Y);
             using (context.PushTransform(m))

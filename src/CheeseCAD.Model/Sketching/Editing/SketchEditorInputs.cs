@@ -45,54 +45,54 @@ public sealed partial class SketchEditor
             switch (_tool)
             {
                 case SketchTool.Line:
-                {
-                    var d = p - a;
-                    var length = d.Length;
-                    var angle = Math.Atan2(d.Y, d.X) * 180 / Math.PI;
-                    var unit = length > 1e-12 ? d / length : new Vec2(1, 0);
-                    var normal = new Vec2(-unit.Y, unit.X);
-                    // The angle box sits between the X direction and the line, near its start.
-                    var half = angle / 2 * Math.PI / 180;
-                    return
-                    [
-                        Input("Length", false, length, (a + p) / 2 + normal * off),
+                    {
+                        var d = p - a;
+                        var length = d.Length;
+                        var angle = Math.Atan2(d.Y, d.X) * 180 / Math.PI;
+                        var unit = length > 1e-12 ? d / length : new Vec2(1, 0);
+                        var normal = new Vec2(-unit.Y, unit.X);
+                        // The angle box sits between the X direction and the line, near its start.
+                        var half = angle / 2 * Math.PI / 180;
+                        return
+                        [
+                            Input("Length", false, length, (a + p) / 2 + normal * off),
                         Input("Angle", true, angle, a + new Vec2(Math.Cos(half), Math.Sin(half)) * Math.Max(3 * off, Math.Min(length / 2, 6 * off))),
                     ];
-                }
+                    }
                 case SketchTool.Rectangle or SketchTool.CenterRectangle:
-                {
-                    var (c0, c1) = _tool == SketchTool.CenterRectangle ? (a - (p - a), p) : (a, p);
-                    var (sx, sy) = (Math.Sign(c1.X - c0.X), Math.Sign(c1.Y - c0.Y));
-                    var mid = (c0 + c1) / 2;
-                    return
-                    [
-                        // Width under/over the side next to the first corner, height beside the far side.
-                        Input("Width", false, Math.Abs(c1.X - c0.X), new Vec2(mid.X, c0.Y - (sy == 0 ? 1 : sy) * off)),
+                    {
+                        var (c0, c1) = _tool == SketchTool.CenterRectangle ? (a - (p - a), p) : (a, p);
+                        var (sx, sy) = (Math.Sign(c1.X - c0.X), Math.Sign(c1.Y - c0.Y));
+                        var mid = (c0 + c1) / 2;
+                        return
+                        [
+                            // Width under/over the side next to the first corner, height beside the far side.
+                            Input("Width", false, Math.Abs(c1.X - c0.X), new Vec2(mid.X, c0.Y - (sy == 0 ? 1 : sy) * off)),
                         Input("Height", false, Math.Abs(c1.Y - c0.Y), new Vec2(c1.X + (sx == 0 ? 1 : sx) * 2.5 * off, mid.Y)),
                     ];
-                }
+                    }
                 case SketchTool.Circle:
-                {
-                    var r = (p - a).Length;
-                    var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
-                    return [Input("Diameter", false, 2 * r, a + u * (r / 2) + new Vec2(-u.Y, u.X) * off)];
-                }
+                    {
+                        var r = (p - a).Length;
+                        var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
+                        return [Input("Diameter", false, 2 * r, a + u * (r / 2) + new Vec2(-u.Y, u.X) * off)];
+                    }
                 case SketchTool.Polygon or SketchTool.CircumscribedPolygon:
-                {
-                    var r = (p - a).Length;
-                    var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
-                    return
-                    [
-                        new DrawInput("Sides", false, PolygonSides, null, a + new Vec2(-u.Y, u.X) * Math.Max(3 * off, r / 2), IsCount: true),
+                    {
+                        var r = (p - a).Length;
+                        var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
+                        return
+                        [
+                            new DrawInput("Sides", false, PolygonSides, null, a + new Vec2(-u.Y, u.X) * Math.Max(3 * off, r / 2), IsCount: true),
                         Input("Diameter", false, 2 * r, a + u * (r / 2) - new Vec2(-u.Y, u.X) * off),
                     ];
-                }
+                    }
                 case SketchTool.Arc when _clicks.Count == 1:
-                {
-                    var r = (p - a).Length;
-                    var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
-                    return [Input("Radius", false, r, a + u * (r / 2) + new Vec2(-u.Y, u.X) * off)];
-                }
+                    {
+                        var r = (p - a).Length;
+                        var u = r > 1e-12 ? (p - a) / r : new Vec2(1, 0);
+                        return [Input("Radius", false, r, a + u * (r / 2) + new Vec2(-u.Y, u.X) * off)];
+                    }
                 default:
                     return [];
             }
@@ -235,28 +235,28 @@ public sealed partial class SketchEditor
         switch (_tool)
         {
             case SketchTool.Line:
-            {
-                var direction = Unit(p - a);
-                if (Locked("Angle", out var angle))
                 {
-                    var t = angle.Value * Math.PI / 180;
-                    direction = new Vec2(Math.Cos(t), Math.Sin(t));
-                    keepDirection = false;
+                    var direction = Unit(p - a);
+                    if (Locked("Angle", out var angle))
+                    {
+                        var t = angle.Value * Math.PI / 180;
+                        direction = new Vec2(Math.Cos(t), Math.Sin(t));
+                        keepDirection = false;
+                    }
+                    var length = Locked("Length", out var l) ? l.Value
+                        : keepDirection ? (p - a).Length : Math.Max(0, SketchGeometry.Dot(p - a, direction));
+                    q = a + direction * length;
+                    break;
                 }
-                var length = Locked("Length", out var l) ? l.Value
-                    : keepDirection ? (p - a).Length : Math.Max(0, SketchGeometry.Dot(p - a, direction));
-                q = a + direction * length;
-                break;
-            }
             case SketchTool.Rectangle or SketchTool.CenterRectangle:
-            {
-                var scale = _tool == SketchTool.CenterRectangle ? 0.5 : 1;
-                var (sx, sy) = (p.X < a.X ? -1 : 1, p.Y < a.Y ? -1 : 1);
-                q = new Vec2(
-                    Locked("Width", out var w) ? a.X + sx * w.Value * scale : p.X,
-                    Locked("Height", out var h) ? a.Y + sy * h.Value * scale : p.Y);
-                break;
-            }
+                {
+                    var scale = _tool == SketchTool.CenterRectangle ? 0.5 : 1;
+                    var (sx, sy) = (p.X < a.X ? -1 : 1, p.Y < a.Y ? -1 : 1);
+                    q = new Vec2(
+                        Locked("Width", out var w) ? a.X + sx * w.Value * scale : p.X,
+                        Locked("Height", out var h) ? a.Y + sy * h.Value * scale : p.Y);
+                    break;
+                }
             case SketchTool.Circle or SketchTool.Polygon or SketchTool.CircumscribedPolygon when Locked("Diameter", out var d):
                 q = a + Unit(p - a) * (d.Value / 2);
                 break;

@@ -33,7 +33,7 @@ public static class PickQueries
         }
         // Several faces share the name (e.g. pattern copies): narrow down by position.
         var face = body.Faces[index];
-        Vec3[] directions = face.Type == SurfaceType.Plane ? [face.Normal, .. Directions] : Directions;
+        var directions = face.Type == SurfaceType.Plane ? [face.Normal, .. Directions] : Directions;
         foreach (var name in names)
         {
             foreach (var direction in directions)
