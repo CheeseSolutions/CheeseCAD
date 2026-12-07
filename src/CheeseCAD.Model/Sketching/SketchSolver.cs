@@ -201,8 +201,8 @@ public static class SketchSolver
             {
                 return reference;
             }
-            throw Error(_start.ContainsKey(reference)
-                ? $"'{reference}' is a curve; use one of its points ({string.Join(", ", PointsOf(_start[reference]).Select(p => $"{reference}.{p.Role}"))})."
+            throw Error(_start.TryGetValue(reference, out var curve)
+                ? $"'{reference}' is a curve; use one of its points ({string.Join(", ", PointsOf(curve).Select(p => $"{reference}.{p.Role}"))})."
                 : $"Unknown point '{reference}'.");
         }
 

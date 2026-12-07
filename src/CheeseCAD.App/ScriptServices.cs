@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Scripting;
 using Microsoft.CodeAnalysis;
@@ -17,6 +18,7 @@ public sealed record ScriptDiagnostic(int Start, int Length, int Line, bool IsEr
 /// diagnostics, for a script compiled the way <see cref="RoslynScriptHost"/> runs it.
 /// Use from one thread at a time.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A process-lifetime singleton (Instance): nothing owns it, so nothing could dispose it.")]
 public sealed class ScriptServices
 {
     private static readonly Lazy<ScriptServices> Instance = new(() => new ScriptServices());

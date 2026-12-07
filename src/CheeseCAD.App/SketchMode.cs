@@ -663,7 +663,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     // ---------------------------------------------------------------- toolbar
 
-    private Control BuildRibbon()
+    private StackPanel BuildRibbon()
     {
         Button Tool(SketchTool tool, string icon, string label, string tip)
         {
@@ -1016,7 +1016,7 @@ public sealed class SketchOverlay : Control
         }
     }
 
-    private void DrawAnnotation(DrawingContext context, SketchMode mode, Annotation annotation, bool hovered, bool selected)
+    private static void DrawAnnotation(DrawingContext context, SketchMode mode, Annotation annotation, bool hovered, bool selected)
     {
         var brush = selected ? SelectedBrush : hovered ? HoverBrush : DimensionBrush;
         var thin = new Pen(brush, 0.8);

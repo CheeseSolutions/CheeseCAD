@@ -290,7 +290,7 @@ public sealed class Shape : IDisposable
         }
     }
 
-    private static IReadOnlyList<Shape> ReadList(ListHandle list)
+    private static Shape[] ReadList(ListHandle list)
     {
         OcctNative.Check(OcctNative.ListCount(list, out var count));
         var shapes = new Shape[count];

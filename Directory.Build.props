@@ -5,8 +5,6 @@
   <PropertyGroup>
     <CheeseAppName>CheeseCAD</CheeseAppName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Exception until the 21 code-analysis findings in src/ are fixed in their own change (the SDK sets latest-recommended). -->
-    <AnalysisLevel>latest</AnalysisLevel>
     <!-- Where CMake puts the native shims (libcheese_occt.so, libcheese_gcs.so; cheese_occt.dll, cheese_gcs.dll on Windows). -->
     <CheeseNativeDir>$(MSBuildThisFileDirectory)native/build/lib/</CheeseNativeDir>
   </PropertyGroup>
