@@ -57,6 +57,10 @@ jobs:
         with:
           path: ~\AppData\Local\vcpkg\archives
           key: vcpkg-${{ runner.os }}-${{ hashFiles('native/vcpkg.json') }}
+          # vcpkg names each archive by its own ABI hash, so an older cache is safe to start from when the key changes
+          # (a vcpkg.json edit, or its line endings: .gitattributes made the Windows checkout LF). Without this, a new
+          # key means building OCCT from scratch (hours).
+          restore-keys: vcpkg-${{ runner.os }}-
 
       - name: Build native shims
         run: powershell -ExecutionPolicy Bypass -File native/build.ps1
