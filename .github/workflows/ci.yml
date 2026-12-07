@@ -32,6 +32,13 @@ jobs:
       - name: Code style
         run: dotnet format CheeseCAD.slnx --verify-no-changes --severity warn --no-restore
 
+      # The CheeseHub standards (CheeseHub docs/guides/cheese-tool.md); exceptions with reasons in cheese.json.
+      # Warn mode until the migration is done, then --strict.
+      - name: cheese doctor
+        run: |
+          dotnet tool restore
+          dotnet cheese doctor
+
       - name: Test
         run: dotnet test --no-build
 
