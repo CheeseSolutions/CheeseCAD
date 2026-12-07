@@ -27,6 +27,11 @@ jobs:
       - name: Build
         run: dotnet build
 
+      # Code style (.editorconfig, managed by CheeseHub). The build enforces it too, but some rules are only checked by
+      # dotnet format. Once, on Linux: the result is the same on every OS.
+      - name: Code style
+        run: dotnet format CheeseCAD.slnx --verify-no-changes --severity warn --no-restore
+
       - name: Test
         run: dotnet test --no-build
 
