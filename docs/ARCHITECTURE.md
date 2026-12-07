@@ -9,7 +9,7 @@ simulation can be added as workspaces without rewriting the core.
 
 | Concern | Choice | Decision record |
 |---|---|---|
-| Host language/runtime | .NET 10 (LTS), C# | [ADR-0001](adr/0001-dotnet-host.md) |
+| Host language/runtime | .NET 11, C# | [ADR-0001](adr/0001-dotnet-host.md) |
 | B-rep geometry kernel | Open CASCADE Technology (OCCT) 7.9.x | [ADR-0002](adr/0002-occt-kernel.md) |
 | Kernel interop | Own thin C ABI shim (`native/cheese_occt`) + `[LibraryImport]` | [ADR-0002](adr/0002-occt-kernel.md) |
 | 2D sketch constraint solver | FreeCAD's PlaneGCS (`native/cheese_gcs`) | [ADR-0003](adr/0003-planegcs-solver.md) |

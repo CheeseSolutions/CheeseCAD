@@ -1,16 +1,13 @@
 <Project>
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-  </PropertyGroup>
+  <!-- Central Package Management. The suite baseline (Avalonia, CommunityToolkit.Mvvm, SkiaSharp, Velopack, xunit.v3)
+       comes from CheeseSolutions.Sdk; CheeseCAD's own packages and deviations are listed here. -->
+  <Import Project="CheeseSolutions.Packages.props" Sdk="CheeseSolutions.Sdk" />
   <ItemGroup>
-    <PackageVersion Include="Avalonia" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Wayland" Version="12.2.1" />
     <PackageVersion Include="Silk.NET.OpenGL" Version="2.23.0" />
     <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
-    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <!-- Deviation: the baseline pins 3.2.2 for Avalonia.Headless.XUnit, which CheeseCAD's tests don't use. -->
+    <PackageVersion Update="xunit.v3" Version="4.0.3" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 # CheeseCAD
 
-A free, local-first, Fusion-style parametric CAD for solid modelling (3D-printed parts, PCB enclosures). C# on .NET 10
+A free, local-first, Fusion-style parametric CAD for solid modelling (3D-printed parts, PCB enclosures). C# on .NET 11
 with Avalonia 12 (code-only UI, no XAML) and its own OpenGL viewport (Silk.NET); Open CASCADE (OCCT) is the geometry
 kernel and FreeCAD's PlaneGCS the sketch solver, both behind native C++23 shims; Roslyn runs the C# scripting.
 Platforms: Linux (X11 and Wayland) and Windows; macOS has no native build yet.
