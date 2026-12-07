@@ -65,7 +65,7 @@ public static class Measure
         _ => [],
     };
 
-    private static IReadOnlyList<MeasureGraphic> SingleGraphics(MeasureTarget t)
+    private static List<MeasureGraphic> SingleGraphics(MeasureTarget t)
     {
         switch (t.Kind)
         {
@@ -115,7 +115,7 @@ public static class Measure
         }
     }
 
-    private static IReadOnlyList<MeasureGraphic> BetweenGraphics(MeasureTarget a, MeasureTarget b)
+    private static List<MeasureGraphic> BetweenGraphics(MeasureTarget a, MeasureTarget b)
     {
         var lines = new List<MeasureGraphic>();
         var (distance, pa, pb) = a.Shape.DistanceTo(b.Shape);
@@ -160,7 +160,7 @@ public static class Measure
 
     private static string Point(Vec3 p) => $"({Mm(p.X)}, {Mm(p.Y)}, {Mm(p.Z)})";
 
-    private static IReadOnlyList<(string, string)> Single(MeasureTarget t)
+    private static List<(string, string)> Single(MeasureTarget t)
     {
         var lines = new List<(string, string)>();
         switch (t.Kind)
@@ -203,7 +203,7 @@ public static class Measure
         return lines;
     }
 
-    private static IReadOnlyList<(string, string)> Between(MeasureTarget a, MeasureTarget b)
+    private static List<(string, string)> Between(MeasureTarget a, MeasureTarget b)
     {
         var lines = new List<(string, string)>();
         var (distance, pa, pb) = a.Shape.DistanceTo(b.Shape);

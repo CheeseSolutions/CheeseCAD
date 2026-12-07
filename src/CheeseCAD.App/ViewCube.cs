@@ -43,8 +43,8 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
     public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
     private const double Scale = 30;
-    private Point Center => new(60, 60);
-    private Rect HomeButton => new(4, 2, 22, 22);
+    private static Point Center => new(60, 60);
+    private static Rect HomeButton => new(4, 2, 22, 22);
 
     /// <summary>Projects a cube point into the control (view rotation only, orthographic).</summary>
     private Point Project(Vector3 p)

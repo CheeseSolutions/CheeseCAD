@@ -119,7 +119,7 @@ public sealed class Ribbon : UserControl
         return Framed(caption, grid);
     }
 
-    private static Control Framed(string caption, Control body) => new Border
+    private static Border Framed(string caption, Control body) => new Border
     {
         BorderBrush = new SolidColorBrush(Color.FromRgb(62, 66, 72)),
         BorderThickness = new Thickness(0, 0, 1, 0),

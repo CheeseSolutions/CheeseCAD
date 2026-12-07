@@ -466,7 +466,7 @@ public sealed class FeatureDialog : IPanelTool
 
     // ---------------------------------------------------------------- rows
 
-    private static Control Labelled(string label, Control editor)
+    private static DockPanel Labelled(string label, Control editor)
     {
         var text = new TextBlock { Text = label, Width = 105, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
         var row = new DockPanel { Children = { text, editor } };
@@ -965,7 +965,7 @@ public sealed class FeatureDialog : IPanelTool
     }
 
     /// <summary>A point inside a region (sketch coordinates): the centre of its largest triangle.</summary>
-    private (double, double)? InteriorPoint(RegionPick region)
+    private static (double, double)? InteriorPoint(RegionPick region)
     {
         var geometry = DesignSession.GeometryFor(region.Region.Face);
         var (p, i) = (geometry.Positions, geometry.Indices);

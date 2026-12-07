@@ -163,7 +163,7 @@ public sealed class BrowserPanel : UserControl
     /// A browser row: visibility checkbox, icon, name (renamed in place: double-click when
     /// there's no other double-click action, or the context menu's Rename).
     /// </summary>
-    private Control Row(string icon, string name, bool shown, Action<bool> setShown, Action<string> rename, string tip,
+    private StackPanel Row(string icon, string name, bool shown, Action<bool> setShown, Action<string> rename, string tip,
         Action? click, Action? doubleClick, string suffix = "")
     {
         var check = new CheckBox { IsChecked = shown, Margin = new Thickness(8, 0, 0, 0), MinWidth = 0 };
@@ -259,7 +259,7 @@ public sealed class BrowserPanel : UserControl
         return row;
     }
 
-    private static Control Item(string icon, string text)
+    private static StackPanel Item(string icon, string text)
     {
         var image = Icons.Make(icon, 16);
         image.VerticalAlignment = VerticalAlignment.Center;

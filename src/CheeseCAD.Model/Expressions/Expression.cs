@@ -331,7 +331,7 @@ public abstract record Expression
             throw Error($"Unexpected '{c}'");
         }
 
-        private Expression ParseNumber()
+        private Literal ParseNumber()
         {
             var start = _pos;
             while (_pos < text.Length && (char.IsDigit(text[_pos]) || text[_pos] == '.'))

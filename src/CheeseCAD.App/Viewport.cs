@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Input;
@@ -45,6 +46,7 @@ public interface IViewportTool
 /// Shift+middle-drag pans (or Fusion's layout, see <see cref="MiddleOrbits"/>), wheel zooms
 /// at the cursor, double-middle-click fits, right click (without dragging) opens a menu.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "The renderer holds OpenGL objects, which can only be freed with the GL context current: OnOpenGlDeinit disposes it.")]
 public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 {
     private const int PickRadius = 7;

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -24,6 +25,7 @@ namespace CheeseCAD.App;
 /// selection panels, timeline. A document given on the command line is opened and
 /// reloaded whenever its file changes on disk (unless there are unsaved edits).
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "An Avalonia window releases what it owns in OnClosed, not through IDisposable.")]
 public sealed class MainWindow : Window
 {
     internal static readonly Vector3[] Palette =
@@ -150,7 +152,7 @@ public sealed class MainWindow : Window
 
     // ---------------------------------------------------------------- layout
 
-    private Control BuildLayout()
+    private DockPanel BuildLayout()
     {
         var right = new ScrollViewer
         {
@@ -1669,6 +1671,8 @@ public sealed class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _watcher?.Dispose();
+        _sketchMode?.Dispose();
+        _sketchMode = null;
         _autosave.Stop();
         DropRecovery();
         base.OnClosed(e);

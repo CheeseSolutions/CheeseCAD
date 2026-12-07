@@ -82,7 +82,7 @@ public static class Exporter
     private static string SafeName(string name) =>
         string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
 
-    private static ExportedFile Write(IReadOnlyList<Body> bodies, string path, string extension, MeshQuality quality)
+    private static ExportedFile Write(List<Body> bodies, string path, string extension, MeshQuality quality)
     {
         switch (extension)
         {
