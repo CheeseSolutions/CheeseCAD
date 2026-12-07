@@ -14,7 +14,7 @@ jobs:
       - name: Install dependencies
         run: >
           dnf install -y --setopt=install_weak_deps=False
-          git cmake gcc-c++ dotnet-sdk-10.0
+          git cmake gcc-c++ dotnet-sdk-11.0
           opencascade-devel eigen3-devel boost-devel
 
       - uses: actions/checkout@v4

@@ -18,6 +18,10 @@
     <ProjectReference Include="../CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />
     <ProjectReference Include="../CheeseCAD.Rendering/CheeseCAD.Rendering.csproj" />
   </ItemGroup>
+  <!-- The Windows .exe icon: CheeseSolutions.Sdk renders the master SVG to obj/CheeseCAD.App.ico (ApplicationIcon). -->
+  <PropertyGroup>
+    <CheeseAppIcon>$(MSBuildThisFileDirectory)../../packaging/icon/icon.svg</CheeseAppIcon>
+  </PropertyGroup>
   <!-- The app icon (rendered from packaging/icon/icon.svg) for the window and the title bar. -->
   <ItemGroup>
     <AvaloniaResource Include="$(MSBuildThisFileDirectory)../../packaging/icon/icon.png" Link="Assets/icon.png" />

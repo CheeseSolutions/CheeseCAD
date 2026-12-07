@@ -54,7 +54,7 @@ Not yet: there are no releases. Build from source (see [Development](#developmen
 Not yet.
 
 ## Development
-You need the .NET 10 SDK, CMake and a C++23 compiler. On Linux the native dependencies (OCCT, Eigen, Boost) come from
+You need the .NET 11 SDK, CMake and a C++23 compiler. On Linux the native dependencies (OCCT, Eigen, Boost) come from
 the distribution; on Windows, Visual Studio's vcpkg builds them.
 
 ```sh

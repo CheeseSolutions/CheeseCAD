@@ -1,6 +1,6 @@
 # CheeseCAD examples
 
-Designs written as C# scripts against `CheeseCAD.Api`. Each one is a .NET 10
+Designs written as C# scripts against `CheeseCAD.Api`. Each one is a .NET 11
 single-file app; build the native libraries once first (see the main README):
 
 ```sh
@@ -23,7 +23,7 @@ dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -
 
 ## Editor support
 
-The `#:project` line at the top of a script gives editors that understand .NET 10
+The `#:project` line at the top of a script gives editors that understand .NET
 file-based apps (VS Code with C# Dev Kit, recent Rider) full autocomplete and
 documentation for the API. If yours doesn't, make a normal console project instead:
 

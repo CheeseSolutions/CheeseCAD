@@ -34,7 +34,7 @@ files that slice correctly.
 
 Result: `examples/pcb-enclosure/enclosure.cs` (16 features, rebuilds in ~120 ms);
 OrcaSlicer reads both bodies of the 3MF as manifold with matching volumes.
-Scripts are .NET 10 file-based apps (`dotnet run script.cs` with `#:project`), so
+Scripts are .NET file-based apps (`dotnet run script.cs` with `#:project`), so
 the CLI doesn't need to host Roslyn yet; in-app scripting (Roslyn) stays in M6.
 Not done yet: cached BREP results inside `.cheesecad` (regeneration is fast enough so
 far), STEP export with per-body names.

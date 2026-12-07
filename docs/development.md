@@ -1,8 +1,13 @@
 # Development
 
-CheeseCAD is C# (.NET 10) with two native C++23 shims over Open CASCADE (OCCT) and
+CheeseCAD is C# (.NET 11) with two native C++23 shims over Open CASCADE (OCCT) and
 PlaneGCS in `native/`. The architecture and its
 decisions are in [ARCHITECTURE.md](ARCHITECTURE.md) and [adr/](adr/).
+
+Build settings and shared package versions come from `CheeseSolutions.Sdk` (`global.json` → `msbuild-sdks`; CheeseHub
+[`docs/guides/sdk.md`](https://github.com/CheeseSolutions/CheeseHub/blob/main/docs/guides/sdk.md)). It also renders the
+Windows `.exe` icon from `packaging/icon/icon.svg`. Overrides in `Directory.Build.props` and `Directory.Packages.props`
+are recorded exceptions. The first build needs nuget.org to fetch the SDK package.
 
 ## Linux (Fedora)
 
@@ -24,7 +29,7 @@ the build copies them next to every assembly that needs them.
 ## Windows
 
 Needs Visual Studio 2022 or newer (or its Build Tools) with the *Desktop development
-with C++* workload, which brings MSVC, CMake and vcpkg, plus the .NET 10 SDK.
+with C++* workload, which brings MSVC, CMake and vcpkg, plus the .NET 11 SDK.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File native/build.ps1
