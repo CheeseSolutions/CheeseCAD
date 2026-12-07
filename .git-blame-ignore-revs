@@ -1,0 +1,5 @@
+# Commits git blame skips: mechanical reformats with no behaviour change. GitHub reads this file by name; locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Suite .editorconfig, .gitattributes and formatting (#9): dotnet format over the codebase.
+b5dad921e75ddcb82dc4e0a8200052b7cb14aaf9
