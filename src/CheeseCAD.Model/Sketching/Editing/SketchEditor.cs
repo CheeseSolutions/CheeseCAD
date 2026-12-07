@@ -1878,87 +1878,87 @@ public sealed partial class SketchEditor
         switch (dimension)
         {
             case DistanceDimension d when TryPoint(d.A, out var a) && TryPoint(d.B, out var b):
-            {
-                var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
-                var n = Away((a + b) * 0.5, Perpendicular(along));
-                return Linear(a, b, along, n * offset);
-            }
+                {
+                    var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
+                    var n = Away((a + b) * 0.5, Perpendicular(along));
+                    return Linear(a, b, along, n * offset);
+                }
             case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
-            {
-                var foot = ClosestOnLine(line.Start, line.End, a);
-                var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
-                return Linear(a, foot, along, Perpendicular(along) * offset);
-            }
+                {
+                    var foot = ClosestOnLine(line.Start, line.End, a);
+                    var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
+                    return Linear(a, foot, along, Perpendicular(along) * offset);
+                }
             case HorizontalDistanceDimension when Pair(dimension) is var (a, b):
                 return Linear(a, b, new Vec2(1, 0), new Vec2(0, Math.Max(a.Y, b.Y) - (a.Y + b.Y) / 2 + offset));
             case VerticalDistanceDimension when Pair(dimension) is var (a, b):
                 return Linear(a, b, new Vec2(0, 1), new Vec2(Math.Max(a.X, b.X) - (a.X + b.X) / 2 + offset, 0));
             case RadiusDimension or DiameterDimension:
-            {
-                var curveRef = dimension is RadiusDimension r ? r.Curve : ((DiameterDimension)dimension).Curve;
-                if (CurveOf(curveRef) is not { } c || Center(c) is not { } center)
                 {
-                    return null;
-                }
-                var radius = c is CircleCurve k ? k.Radius : ((ArcCurve)c).Radius;
-                Vec2 direction;
-                if (label is { } l && l.Length > 1e-9)
-                {
-                    direction = Normalized(l);
-                }
-                else
-                {
-                    // Concentric circles get their labels fanned out instead of on one line.
-                    var (_, outward, _) = LabelSpot(c);
-                    var earlier = Feature.Constraints.TakeWhile(x => x.Id != dimension.Id)
-                        .Count(x => x is RadiusDimension or DiameterDimension && CurveOf(x is RadiusDimension rr ? rr.Curve : ((DiameterDimension)x).Curve) is { } other
-                                    && Center(other) is { } oc && (oc - center).Length < 1e-6);
-                    direction = c is CircleCurve ? Polar(Math.PI / 4 + earlier * Math.PI / 6) : outward;
-                }
-                var anchor = center + (label ?? direction * (radius + offset));
-                var rim = center + direction * radius;
-                var from = dimension is RadiusDimension ? center : center - direction * radius;
-                var extensions = (anchor - center).Length > radius ? new List<(Vec2, Vec2)> { (rim, anchor) } : [];
-                return new Annotation(item, anchor, Label(ValueKind.Length, dimension is RadiusDimension ? "R" : "⌀"), true, from, rim) { Extensions = extensions };
-            }
-            case AngleDimension a when CurveOf(a.A) is LineCurve l1 && CurveOf(a.B) is LineCurve l2:
-            {
-                var vertex = Intersection(l1, l2);
-                if (vertex is not { } v)
-                {
-                    var mid = ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
-                    return new Annotation(item, mid + (label ?? Vec2.Zero), Label(ValueKind.Angle), true);
-                }
-                // Directions from the vertex towards each line's far end.
-                Vec2 Far(LineCurve l) => (l.Start - v).Length > (l.End - v).Length ? Normalized(l.Start - v) : Normalized(l.End - v);
-                var (d1, d2) = (Far(l1), Far(l2));
-                var reach = Math.Min(Math.Max((l1.End - l1.Start).Length, 1e-9), Math.Max((l2.End - l2.Start).Length, 1e-9)) * 0.6;
-                var automatic = Normalized(d1 + d2 is var sum && sum.Length > 1e-9 ? sum : Perpendicular(d1)) * Math.Max(reach, 40 * pixel);
-                var at = v + (label ?? automatic);
-                var r = Math.Max((at - v).Length, 1e-9);
-                var phi = AngleOf(v, at);
-                (double Start, double Sweep)? arc = null;
-                foreach (var s1 in new[] { d1, d1 * -1 })
-                {
-                    foreach (var s2 in new[] { d2, d2 * -1 })
+                    var curveRef = dimension is RadiusDimension r ? r.Curve : ((DiameterDimension)dimension).Curve;
+                    if (CurveOf(curveRef) is not { } c || Center(c) is not { } center)
                     {
-                        var (a1, a2) = (Math.Atan2(s1.Y, s1.X), Math.Atan2(s2.Y, s2.X));
-                        var sweep = Normalize(a2 - a1);
-                        if (sweep > Math.PI)
+                        return null;
+                    }
+                    var radius = c is CircleCurve k ? k.Radius : ((ArcCurve)c).Radius;
+                    Vec2 direction;
+                    if (label is { } l && l.Length > 1e-9)
+                    {
+                        direction = Normalized(l);
+                    }
+                    else
+                    {
+                        // Concentric circles get their labels fanned out instead of on one line.
+                        var (_, outward, _) = LabelSpot(c);
+                        var earlier = Feature.Constraints.TakeWhile(x => x.Id != dimension.Id)
+                            .Count(x => x is RadiusDimension or DiameterDimension && CurveOf(x is RadiusDimension rr ? rr.Curve : ((DiameterDimension)x).Curve) is { } other
+                                        && Center(other) is { } oc && (oc - center).Length < 1e-6);
+                        direction = c is CircleCurve ? Polar(Math.PI / 4 + earlier * Math.PI / 6) : outward;
+                    }
+                    var anchor = center + (label ?? direction * (radius + offset));
+                    var rim = center + direction * radius;
+                    var from = dimension is RadiusDimension ? center : center - direction * radius;
+                    var extensions = (anchor - center).Length > radius ? new List<(Vec2, Vec2)> { (rim, anchor) } : [];
+                    return new Annotation(item, anchor, Label(ValueKind.Length, dimension is RadiusDimension ? "R" : "⌀"), true, from, rim) { Extensions = extensions };
+                }
+            case AngleDimension a when CurveOf(a.A) is LineCurve l1 && CurveOf(a.B) is LineCurve l2:
+                {
+                    var vertex = Intersection(l1, l2);
+                    if (vertex is not { } v)
+                    {
+                        var mid = ((l1.Start + l1.End) * 0.5 + (l2.Start + l2.End) * 0.5) * 0.5;
+                        return new Annotation(item, mid + (label ?? Vec2.Zero), Label(ValueKind.Angle), true);
+                    }
+                    // Directions from the vertex towards each line's far end.
+                    Vec2 Far(LineCurve l) => (l.Start - v).Length > (l.End - v).Length ? Normalized(l.Start - v) : Normalized(l.End - v);
+                    var (d1, d2) = (Far(l1), Far(l2));
+                    var reach = Math.Min(Math.Max((l1.End - l1.Start).Length, 1e-9), Math.Max((l2.End - l2.Start).Length, 1e-9)) * 0.6;
+                    var automatic = Normalized(d1 + d2 is var sum && sum.Length > 1e-9 ? sum : Perpendicular(d1)) * Math.Max(reach, 40 * pixel);
+                    var at = v + (label ?? automatic);
+                    var r = Math.Max((at - v).Length, 1e-9);
+                    var phi = AngleOf(v, at);
+                    (double Start, double Sweep)? arc = null;
+                    foreach (var s1 in new[] { d1, d1 * -1 })
+                    {
+                        foreach (var s2 in new[] { d2, d2 * -1 })
                         {
-                            (a1, sweep) = (a2, 2 * Math.PI - sweep);
-                        }
-                        if (arc is null && Normalize(phi - a1) <= sweep + 1e-9)
-                        {
-                            arc = (a1, sweep);
+                            var (a1, a2) = (Math.Atan2(s1.Y, s1.X), Math.Atan2(s2.Y, s2.X));
+                            var sweep = Normalize(a2 - a1);
+                            if (sweep > Math.PI)
+                            {
+                                (a1, sweep) = (a2, 2 * Math.PI - sweep);
+                            }
+                            if (arc is null && Normalize(phi - a1) <= sweep + 1e-9)
+                            {
+                                arc = (a1, sweep);
+                            }
                         }
                     }
+                    return new Annotation(item, at, Label(ValueKind.Angle), true)
+                    {
+                        Arc = arc is { } k2 ? (v, r, k2.Start, k2.Sweep) : null,
+                    };
                 }
-                return new Annotation(item, at, Label(ValueKind.Angle), true)
-                {
-                    Arc = arc is { } k2 ? (v, r, k2.Start, k2.Sweep) : null,
-                };
-            }
             default:
                 return null;
         }

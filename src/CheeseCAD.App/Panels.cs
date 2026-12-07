@@ -9,8 +9,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
-using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Expressions;
+using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Rendering;
 

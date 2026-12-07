@@ -43,29 +43,29 @@ internal static class SolidOperation
         switch (operation)
         {
             case FeatureOperation.Join:
-            {
-                var first = targets[0];
-                var (shape, names) = Combine(context, BooleanOp.Fuse, first.Shape, first.FaceNames, tool, toolNames);
-                foreach (var other in targets.Skip(1))
                 {
-                    (shape, names) = Combine(context, BooleanOp.Fuse, shape, names, other.Shape, other.FaceNames);
-                    state = state.WithoutBody(other.Id);
+                    var first = targets[0];
+                    var (shape, names) = Combine(context, BooleanOp.Fuse, first.Shape, first.FaceNames, tool, toolNames);
+                    foreach (var other in targets.Skip(1))
+                    {
+                        (shape, names) = Combine(context, BooleanOp.Fuse, shape, names, other.Shape, other.FaceNames);
+                        state = state.WithoutBody(other.Id);
+                    }
+                    return state.WithBody(first.With(shape, names));
                 }
-                return state.WithBody(first.With(shape, names));
-            }
             case FeatureOperation.Cut:
             case FeatureOperation.Intersect:
-            {
-                var op = operation == FeatureOperation.Cut ? BooleanOp.Cut : BooleanOp.Common;
-                foreach (var target in targets)
                 {
-                    var (shape, names) = Combine(context, op, target.Shape, target.FaceNames, tool, toolNames);
-                    state = shape.Count(TopologyKind.Solid) == 0
-                        ? state.WithoutBody(target.Id)
-                        : state.WithBody(target.With(shape, names));
+                    var op = operation == FeatureOperation.Cut ? BooleanOp.Cut : BooleanOp.Common;
+                    foreach (var target in targets)
+                    {
+                        var (shape, names) = Combine(context, op, target.Shape, target.FaceNames, tool, toolNames);
+                        state = shape.Count(TopologyKind.Solid) == 0
+                            ? state.WithoutBody(target.Id)
+                            : state.WithBody(target.With(shape, names));
+                    }
+                    return state;
                 }
-                return state;
-            }
             default:
                 throw new ArgumentOutOfRangeException(nameof(operation));
         }

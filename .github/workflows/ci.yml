@@ -27,6 +27,11 @@ jobs:
       - name: Build
         run: dotnet build
 
+      # Code style (.editorconfig, managed by CheeseHub). The build enforces it too, but some rules are only checked by
+      # dotnet format. Once, on Linux: the result is the same on every OS.
+      - name: Code style
+        run: dotnet format CheeseCAD.slnx --verify-no-changes --severity warn --no-restore
+
       - name: Test
         run: dotnet test --no-build
 
@@ -52,6 +57,10 @@ jobs:
         with:
           path: ~\AppData\Local\vcpkg\archives
           key: vcpkg-${{ runner.os }}-${{ hashFiles('native/vcpkg.json') }}
+          # vcpkg names each archive by its own ABI hash, so an older cache is safe to start from when the key changes
+          # (a vcpkg.json edit, or its line endings: .gitattributes made the Windows checkout LF). Without this, a new
+          # key means building OCCT from scratch (hours).
+          restore-keys: vcpkg-${{ runner.os }}-
 
       - name: Build native shims
         run: powershell -ExecutionPolicy Bypass -File native/build.ps1

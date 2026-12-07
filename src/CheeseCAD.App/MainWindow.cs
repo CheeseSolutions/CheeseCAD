@@ -348,7 +348,7 @@ public sealed class MainWindow : Window
             Header = "_Select",
             Items = { Filter("Faces", PickFilter.Faces), Filter("Edges", PickFilter.Edges), Filter("Vertices", PickFilter.Vertices) },
         };
-                menu = "Help";
+        menu = "Help";
         var help = new MenuItem
         {
             Header = "_Help",
@@ -1327,9 +1327,18 @@ public sealed class MainWindow : Window
 
     private static readonly Dictionary<string, string> KindNames = new(StringComparer.Ordinal)
     {
-        ["extrude"] = "Extrude", ["revolve"] = "Revolve", ["hole"] = "Hole", ["fillet"] = "Fillet", ["chamfer"] = "Chamfer",
-        ["shell"] = "Shell", ["combine"] = "Combine", ["linear"] = "Linear pattern", ["circular"] = "Circular pattern",
-        ["mirror"] = "Mirror", ["script"] = "Script", ["plane"] = "Offset plane",
+        ["extrude"] = "Extrude",
+        ["revolve"] = "Revolve",
+        ["hole"] = "Hole",
+        ["fillet"] = "Fillet",
+        ["chamfer"] = "Chamfer",
+        ["shell"] = "Shell",
+        ["combine"] = "Combine",
+        ["linear"] = "Linear pattern",
+        ["circular"] = "Circular pattern",
+        ["mirror"] = "Mirror",
+        ["script"] = "Script",
+        ["plane"] = "Offset plane",
     };
 
     /// <summary>Right click in the viewport: the commands that make sense here.</summary>

@@ -9,6 +9,10 @@ Build settings and shared package versions come from `CheeseSolutions.Sdk` (`glo
 Windows `.exe` icon from `packaging/icon/icon.svg`. Overrides in `Directory.Build.props` and `Directory.Packages.props`
 are recorded exceptions. The first build needs nuget.org to fetch the SDK package.
 
+Code style comes from `.editorconfig`, and line endings (LF on every OS) from `.gitattributes`. CheeseHub manages both
+files: change them there, not here. Style breaks are build errors, also in the example scripts; `dotnet format
+CheeseCAD.slnx --severity warn` fixes them in the solution, and CI checks it with `--verify-no-changes`.
+
 ## Linux (Fedora)
 
 ```sh

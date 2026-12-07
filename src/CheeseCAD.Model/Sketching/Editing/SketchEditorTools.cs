@@ -377,104 +377,104 @@ public sealed partial class SketchEditor
         switch (curve)
         {
             case LineCurve l:
-            {
-                var ts = cuts.Select(c => (T: LineParam(l, c.Point), c.Other)).Where(c => c.T > Eps && c.T < 1 - Eps).OrderBy(c => c.T).ToList();
-                var tc = Math.Clamp(LineParam(l, p), 0, 1);
-                var prev = ts.LastOrDefault(c => c.T < tc);
-                var next = ts.FirstOrDefault(c => c.T > tc);
-                Vec2 At(double t) => l.Start + (l.End - l.Start) * t;
-                return (prev.Other, next.Other) switch
                 {
-                    (null, null) => new TrimPlanResult(id, l, Delete),
-                    (not null, null) => new TrimPlanResult(id, new LineCurve(At(prev.T), l.End), (f, entities, constraints) =>
+                    var ts = cuts.Select(c => (T: LineParam(l, c.Point), c.Other)).Where(c => c.T > Eps && c.T < 1 - Eps).OrderBy(c => c.T).ToList();
+                    var tc = Math.Clamp(LineParam(l, p), 0, 1);
+                    var prev = ts.LastOrDefault(c => c.T < tc);
+                    var next = ts.FirstOrDefault(c => c.T > tc);
+                    Vec2 At(double t) => l.Start + (l.End - l.Start) * t;
+                    return (prev.Other, next.Other) switch
                     {
-                        Replace(entities, id, l with { End = At(prev.T) });
-                        DropOn(constraints, $"{id}.end");
-                        constraints.Add(On(f, $"{id}.end", prev.Other));
-                    }),
-                    (null, not null) => new TrimPlanResult(id, new LineCurve(l.Start, At(next.T)), (f, entities, constraints) =>
-                    {
-                        Replace(entities, id, l with { Start = At(next.T) });
-                        DropOn(constraints, $"{id}.start");
-                        constraints.Add(On(f, $"{id}.start", next.Other));
-                    }),
-                    _ => new TrimPlanResult(id, new LineCurve(At(prev.T), At(next.T)), (f, entities, constraints) =>
-                    {
-                        var piece = f.NewEntityId();
-                        Replace(entities, id, l with { End = At(prev.T) });
-                        entities.Add(EntityFor(piece, new LineCurve(At(next.T), l.End), IsConstruction(id)));
-                        for (var i = 0; i < constraints.Count; i++)
+                        (null, null) => new TrimPlanResult(id, l, Delete),
+                        (not null, null) => new TrimPlanResult(id, new LineCurve(At(prev.T), l.End), (f, entities, constraints) =>
                         {
-                            constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
-                        }
-                        constraints.Add(On(f, $"{id}.end", prev.Other));
-                        constraints.Add(On(f, $"{piece}.start", next.Other));
-                        // The two pieces stay on one line.
-                        constraints.Add(On(f, $"{piece}.start", id));
-                        constraints.Add(On(f, $"{piece}.end", id));
-                    }),
-                };
-            }
-            case CircleCurve c:
-            {
-                var angles = cuts.Select(x => (A: AngleOf(c.Center, x.Point), x.Other)).ToList();
-                var distinct = angles.Select(x => Math.Round(Normalize(x.A), 9)).Distinct().Count();
-                if (distinct < 2)
-                {
-                    return new TrimPlanResult(id, c, Delete);
+                            Replace(entities, id, l with { End = At(prev.T) });
+                            DropOn(constraints, $"{id}.end");
+                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                        }),
+                        (null, not null) => new TrimPlanResult(id, new LineCurve(l.Start, At(next.T)), (f, entities, constraints) =>
+                        {
+                            Replace(entities, id, l with { Start = At(next.T) });
+                            DropOn(constraints, $"{id}.start");
+                            constraints.Add(On(f, $"{id}.start", next.Other));
+                        }),
+                        _ => new TrimPlanResult(id, new LineCurve(At(prev.T), At(next.T)), (f, entities, constraints) =>
+                        {
+                            var piece = f.NewEntityId();
+                            Replace(entities, id, l with { End = At(prev.T) });
+                            entities.Add(EntityFor(piece, new LineCurve(At(next.T), l.End), IsConstruction(id)));
+                            for (var i = 0; i < constraints.Count; i++)
+                            {
+                                constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
+                            }
+                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                            constraints.Add(On(f, $"{piece}.start", next.Other));
+                            // The two pieces stay on one line.
+                            constraints.Add(On(f, $"{piece}.start", id));
+                            constraints.Add(On(f, $"{piece}.end", id));
+                        }),
+                    };
                 }
-                var ac = AngleOf(c.Center, p);
-                var next = angles.MinBy(x => Normalize(x.A - ac));
-                var prev = angles.MaxBy(x => Normalize(x.A - ac));
-                var removed = new ArcCurve(c.Center, c.Radius, prev.A, prev.A + Normalize(next.A - prev.A));
-                var kept = new ArcCurve(c.Center, c.Radius, next.A, next.A + Normalize(prev.A - next.A));
-                return new TrimPlanResult(id, removed, (f, entities, constraints) =>
+            case CircleCurve c:
                 {
-                    Replace(entities, id, kept);
-                    constraints.Add(On(f, $"{id}.start", next.Other));
-                    constraints.Add(On(f, $"{id}.end", prev.Other));
-                });
-            }
-            case ArcCurve a:
-            {
-                var sweep = Normalize(a.EndAngle - a.StartAngle);
-                double U(Vec2 q) => Normalize(AngleOf(a.Center, q) - a.StartAngle);
-                var us = cuts.Select(x => (U: U(x.Point), x.Other)).Where(x => x.U > Eps && x.U < sweep - Eps).OrderBy(x => x.U).ToList();
-                var uc = U(p) is var u && u <= sweep ? u : (u - sweep < 2 * Math.PI - u ? sweep : 0);
-                var prev = us.LastOrDefault(x => x.U < uc);
-                var next = us.FirstOrDefault(x => x.U > uc);
-                ArcCurve Piece(double from, double to) => new(a.Center, a.Radius, a.StartAngle + from, a.StartAngle + to);
-                return (prev.Other, next.Other) switch
-                {
-                    (null, null) => new TrimPlanResult(id, a, Delete),
-                    (not null, null) => new TrimPlanResult(id, Piece(prev.U, sweep), (f, entities, constraints) =>
+                    var angles = cuts.Select(x => (A: AngleOf(c.Center, x.Point), x.Other)).ToList();
+                    var distinct = angles.Select(x => Math.Round(Normalize(x.A), 9)).Distinct().Count();
+                    if (distinct < 2)
                     {
-                        Replace(entities, id, Piece(0, prev.U));
-                        DropOn(constraints, $"{id}.end");
-                        constraints.Add(On(f, $"{id}.end", prev.Other));
-                    }),
-                    (null, not null) => new TrimPlanResult(id, Piece(0, next.U), (f, entities, constraints) =>
+                        return new TrimPlanResult(id, c, Delete);
+                    }
+                    var ac = AngleOf(c.Center, p);
+                    var next = angles.MinBy(x => Normalize(x.A - ac));
+                    var prev = angles.MaxBy(x => Normalize(x.A - ac));
+                    var removed = new ArcCurve(c.Center, c.Radius, prev.A, prev.A + Normalize(next.A - prev.A));
+                    var kept = new ArcCurve(c.Center, c.Radius, next.A, next.A + Normalize(prev.A - next.A));
+                    return new TrimPlanResult(id, removed, (f, entities, constraints) =>
                     {
-                        Replace(entities, id, Piece(next.U, sweep));
-                        DropOn(constraints, $"{id}.start");
+                        Replace(entities, id, kept);
                         constraints.Add(On(f, $"{id}.start", next.Other));
-                    }),
-                    _ => new TrimPlanResult(id, Piece(prev.U, next.U), (f, entities, constraints) =>
-                    {
-                        var piece = f.NewEntityId();
-                        Replace(entities, id, Piece(0, prev.U));
-                        entities.Add(EntityFor(piece, Piece(next.U, sweep), IsConstruction(id)));
-                        for (var i = 0; i < constraints.Count; i++)
-                        {
-                            constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
-                        }
                         constraints.Add(On(f, $"{id}.end", prev.Other));
-                        constraints.Add(On(f, $"{piece}.start", next.Other));
-                        constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{piece}.center", B = $"{id}.center" });
-                        constraints.Add(new EqualConstraint { Id = f.NewConstraintId(), A = id, B = piece });
-                    }),
-                };
-            }
+                    });
+                }
+            case ArcCurve a:
+                {
+                    var sweep = Normalize(a.EndAngle - a.StartAngle);
+                    double U(Vec2 q) => Normalize(AngleOf(a.Center, q) - a.StartAngle);
+                    var us = cuts.Select(x => (U: U(x.Point), x.Other)).Where(x => x.U > Eps && x.U < sweep - Eps).OrderBy(x => x.U).ToList();
+                    var uc = U(p) is var u && u <= sweep ? u : (u - sweep < 2 * Math.PI - u ? sweep : 0);
+                    var prev = us.LastOrDefault(x => x.U < uc);
+                    var next = us.FirstOrDefault(x => x.U > uc);
+                    ArcCurve Piece(double from, double to) => new(a.Center, a.Radius, a.StartAngle + from, a.StartAngle + to);
+                    return (prev.Other, next.Other) switch
+                    {
+                        (null, null) => new TrimPlanResult(id, a, Delete),
+                        (not null, null) => new TrimPlanResult(id, Piece(prev.U, sweep), (f, entities, constraints) =>
+                        {
+                            Replace(entities, id, Piece(0, prev.U));
+                            DropOn(constraints, $"{id}.end");
+                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                        }),
+                        (null, not null) => new TrimPlanResult(id, Piece(0, next.U), (f, entities, constraints) =>
+                        {
+                            Replace(entities, id, Piece(next.U, sweep));
+                            DropOn(constraints, $"{id}.start");
+                            constraints.Add(On(f, $"{id}.start", next.Other));
+                        }),
+                        _ => new TrimPlanResult(id, Piece(prev.U, next.U), (f, entities, constraints) =>
+                        {
+                            var piece = f.NewEntityId();
+                            Replace(entities, id, Piece(0, prev.U));
+                            entities.Add(EntityFor(piece, Piece(next.U, sweep), IsConstruction(id)));
+                            for (var i = 0; i < constraints.Count; i++)
+                            {
+                                constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
+                            }
+                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                            constraints.Add(On(f, $"{piece}.start", next.Other));
+                            constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{piece}.center", B = $"{id}.center" });
+                            constraints.Add(new EqualConstraint { Id = f.NewConstraintId(), A = id, B = piece });
+                        }),
+                    };
+                }
             default:
                 return null;
         }
