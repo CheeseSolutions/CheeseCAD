@@ -1,86 +1,45 @@
-name: CI
+# CI from CheeseHub's reusable workflow (CheeseHub docs/standards/ci.md, ADR 0014): checks (style, doctor --strict,
+# changelog fragment), tests on all three OSes and the publish against cheese.json's size budgets. Every job that
+# builds first runs .github/actions/cheese-native (OCCT from vcpkg's cache and the shims for its RID, ADR 0015); the
+# cache is filled by native.yml. The hub tag moves with the SDK and tool pins.
+name: ci
 
 on:
   push:
     branches: [main]
+  # Every PR runs the full CI, docs-only ones too: branch protection requires these checks (CheeseHub D17).
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    # Fedora gives us the same OCCT/Eigen/Boost packages as the main dev machine.
-    container: fedora:44
-    steps:
-      - name: Install dependencies
-        run: >
-          dnf install -y --setopt=install_weak_deps=False
-          git cmake gcc-c++ dotnet-sdk-11.0
-          opencascade-devel eigen3-devel boost-devel
-
-      - uses: actions/checkout@v4
-
-      - name: Build native shims
-        run: |
-          cmake -S native -B native/build
-          cmake --build native/build -j"$(nproc)"
-
-      - name: Build
-        run: dotnet build
-
-      # Code style (.editorconfig, managed by CheeseHub). The build enforces it too, but some rules are only checked by
-      # dotnet format. Once, on Linux: the result is the same on every OS.
-      - name: Code style
-        run: dotnet format CheeseCAD.slnx --verify-no-changes --severity warn --no-restore
-
-      # The CheeseHub standards (CheeseHub docs/guides/cheese-tool.md); exceptions with reasons in cheese.json.
-      # Strict: a new deviation fails the build (fix it, or record an exception in cheese.json).
-      - name: cheese doctor
-        run: |
-          dotnet tool restore
-          dotnet cheese doctor --strict
-
-      - name: Test
-        run: dotnet test --no-build
-
-      - name: Example script
-        working-directory: examples/pcb-enclosure
-        run: |
-          dotnet run enclosure.cs
-          dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -o out/big.3mf -p pcb_w=80mm
-          cd ../bracket && dotnet run bracket.cs
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      # vcpkg's binary cache: OCCT takes the better part of an hour to build from scratch.
-      - name: Cache vcpkg packages
-        uses: actions/cache@v4
-        with:
-          path: ~\AppData\Local\vcpkg\archives
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('native/vcpkg.json') }}
-          # vcpkg names each archive by its own ABI hash, so an older cache is safe to start from when the key changes
-          # (a vcpkg.json edit, or its line endings: .gitattributes made the Windows checkout LF). Without this, a new
-          # key means building OCCT from scratch (hours).
-          restore-keys: vcpkg-${{ runner.os }}-
-
-      - name: Build native shims
-        run: powershell -ExecutionPolicy Bypass -File native/build.ps1
-
-      - name: Build
-        run: dotnet build
-
-      - name: Test
-        run: dotnet test --no-build
-
-      - name: Example script
-        working-directory: examples/pcb-enclosure
-        run: |
-          dotnet run enclosure.cs
-          dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -o out/big.3mf -p pcb_w=80mm
-          cd ../bracket; dotnet run bracket.cs
+  ci:
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.5.0
+    with:
+      timeout-minutes: 60
+      # xUnit v3 on Microsoft.Testing.Platform, one suite at a time: dotnet test ignores --minimum-expected-tests for
+      # a whole solution, and a suite whose tests fail to start still exits 0. Each floor is a little under the
+      # suite's count; raise them as the suites grow. Then the example scripts and the command line, end to end.
+      test-command: |
+        status=0
+        while read -r suite minimum; do
+          echo "::group::$suite"
+          dotnet test --project "tests/$suite" --minimum-expected-tests "$minimum" --timeout 10m || status=1
+          echo "::endgroup::"
+        done <<'SUITES'
+        CheeseCAD.Api.Tests 22
+        CheeseCAD.App.Tests 2
+        CheeseCAD.Kernel.Tests 24
+        CheeseCAD.Model.Tests 110
+        CheeseCAD.Sketch.Tests 11
+        SUITES
+        echo "::group::examples"
+        (cd examples/pcb-enclosure && dotnet run enclosure.cs \
+          && dotnet run --project ../../src/CheeseCAD.Cli -- export out/enclosure.cheesecad -o out/big.3mf -p pcb_w=80mm \
+          && cd ../bracket && dotnet run bracket.cs) || status=1
+        echo "::endgroup::"
+        exit $status

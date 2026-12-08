@@ -1,0 +1,65 @@
+# deb and rpm from the distro tarball's folder: `dotnet cheese package` runs nfpm inside it (nfpm does not expand
+# variables in content paths) and sets NFPM_ARCH and VERSION. OCCT is bundled (shared libraries next to the shims).
+name: cheesecad
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+section: graphics
+priority: optional
+maintainer: Peter Lenkefi <lenkefi.peti@gmail.com>
+description: |
+  Parametric CAD for solid modelling and 3D printing, scriptable in C#.
+  Constrained sketches, features on an editable timeline, parameters with
+  expressions, STEP/STL/3MF export, and a command line (cheesecad).
+vendor: Peter Lenkefi
+homepage: https://github.com/CheeseSolutions/CheeseCAD
+license: GPL-3.0-or-later
+contents:
+  # tree keeps the folder (and the package owns it); a plain directory source is globbed flat.
+  - src: ./lib
+    dst: /usr/lib/cheesecad
+    type: tree
+  # The command: opens the app, or runs info/export/set headless. It finds the app next to itself.
+  - src: /usr/lib/cheesecad/cheesecad
+    dst: /usr/bin/cheesecad
+    type: symlink
+  # The shared folders under /usr/share belong to the system, so only these files are listed.
+  - src: ./share/applications/io.github.CheeseSolutions.CheeseCAD.desktop
+    dst: /usr/share/applications/io.github.CheeseSolutions.CheeseCAD.desktop
+  - src: ./share/metainfo/io.github.CheeseSolutions.CheeseCAD.metainfo.xml
+    dst: /usr/share/metainfo/io.github.CheeseSolutions.CheeseCAD.metainfo.xml
+  - src: ./share/icons/hicolor/512x512/apps/io.github.CheeseSolutions.CheeseCAD.png
+    dst: /usr/share/icons/hicolor/512x512/apps/io.github.CheeseSolutions.CheeseCAD.png
+  # The .cheesecad file type.
+  - src: ./share/mime/packages/io.github.CheeseSolutions.CheeseCAD.xml
+    dst: /usr/share/mime/packages/io.github.CheeseSolutions.CheeseCAD.xml
+  # rpm marks it %license; Debian keeps it as the package's copyright file.
+  - src: ./share/licenses/cheesecad/LICENSE
+    dst: /usr/share/licenses/cheesecad/LICENSE
+    type: license
+    packager: rpm
+  - src: ./share/licenses/cheesecad/LICENSE
+    dst: /usr/share/doc/cheesecad/copyright
+    packager: deb
+  # Every bundled component and its licence (OCCT: LGPL 2.1 with the OCCT exception).
+  - src: ./share/licenses/cheesecad/THIRD-PARTY-NOTICES.md
+    dst: /usr/share/licenses/cheesecad/THIRD-PARTY-NOTICES.md
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libstdc++6 (>= 12)
+      - libfontconfig1
+      - libx11-6
+      - libice6
+      - libsm6
+      - libgl1
+      - libicu76 | libicu74 | libicu72 | libicu70
+  rpm:
+    depends:
+      - fontconfig
+      - libX11
+      - libICE
+      - libSM
+      - libglvnd-glx
+      - libicu

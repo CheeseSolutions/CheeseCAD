@@ -33,7 +33,7 @@ are linked dynamically or built into CheeseCAD's native shims, whose source is i
 
 License: LGPL-2.1 with the Open CASCADE exception 1.0. Source: https://github.com/Open-Cascade-SAS/OCCT
 
-CheeseCAD makes use of facilities provided by the Open CASCADE Technology software. On Linux OCCT is linked dynamically (`libTK*.so`); the Windows build currently links it statically into `cheese_occt.dll`, which can be rebuilt from this repository against a modified OCCT (`native/build.ps1`). The full LGPL-2.1 text follows the exception.
+CheeseCAD makes use of facilities provided by the Open CASCADE Technology software. OCCT is linked dynamically on every OS: its libraries (`libTK*.so`, `libTK*.dylib`, `TK*.dll`) ship next to `cheese_occt` and can be replaced by a modified OCCT. The full LGPL-2.1 text follows the exception.
 
 ```
 Open CASCADE exception (version 1.0) to GNU LGPL version 2.1.

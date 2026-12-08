@@ -7,8 +7,9 @@
 
   <!-- cheese:badges -->
   [![CI](https://img.shields.io/github/actions/workflow/status/CheeseSolutions/CheeseCAD/ci.yml?branch=main&label=CI)](https://github.com/CheeseSolutions/CheeseCAD/actions/workflows/ci.yml)
+  [![Nightly](https://img.shields.io/github/v/release/CheeseSolutions/CheeseCAD?include_prereleases&label=nightly)](https://github.com/CheeseSolutions/CheeseCAD/releases)
   [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
-  ![Platforms: Linux | Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey)
+  ![Platforms: Linux | Windows | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
   <!-- /cheese:badges -->
 </div>
 
@@ -47,16 +48,17 @@ Not yet.
 ## Install
 <!-- cheese:install -->
 Not yet: there are no releases. Build from source (see [Development](#development)).
+
+Nightly builds: the pre-releases on the [releases page](https://github.com/CheeseSolutions/CheeseCAD/releases); a nightly install updates to newer nightlies.
 <!-- /cheese:install -->
 
-To try a Linux build as one file, make an AppImage with `packaging/appimage/build-appimage.sh`.
-
 ## Updating
-Not yet.
+CheeseCAD cannot update itself yet: install the newer release (or nightly) the same way. In-app updates come with a
+later version.
 
 ## Development
-You need the .NET 11 SDK, CMake and a C++23 compiler. On Linux the native dependencies (OCCT, Eigen, Boost) come from
-the distribution; on Windows, Visual Studio's vcpkg builds them.
+You need the .NET 11 SDK, CMake and a C++23 compiler. The native dependencies (OCCT, Eigen, Boost) come from vcpkg
+(always on Windows and macOS), or on Linux from the distribution.
 
 ```sh
 cmake -S native -B native/build && cmake --build native/build    # Windows: native/build.ps1

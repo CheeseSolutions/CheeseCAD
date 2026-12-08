@@ -5,6 +5,13 @@
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+  <!-- A release (dotnet cheese publish/package -r <rid>): self-contained with the .NET runtime. No
+       trimming or Native AOT (Roslyn compiles and loads scripts at run time), and no ReadyToRun: it added 80 MB. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <!-- English only: Roslyn's translated messages would add a folder per language. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.AvaloniaEdit" />
@@ -12,6 +19,7 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Wayland" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
@@ -26,6 +34,12 @@
   <ItemGroup>
     <AvaloniaResource Include="$(MSBuildThisFileDirectory)../../packaging/icon/icon.png" Link="Assets/icon.png" />
   </ItemGroup>
+  <!-- The `cheesecad` command ships next to the app: the hub's publish and package build this project only
+       (cheese.json "app.project"), so its publish brings the CLI along, for the same RID and version. -->
+  <Target Name="CheesePublishCli" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' != ''">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)../CheeseCAD.Cli/CheeseCAD.Cli.csproj" Targets="Restore;Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);Version=$(Version);PublishDir=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))" />
+  </Target>
   <!-- Licences travel with every build (AppImage, Flatpak, archives). -->
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../../LICENSE;$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
