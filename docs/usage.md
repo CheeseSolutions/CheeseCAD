@@ -125,6 +125,17 @@ file rebinds them.
 On Windows, settings live in `%APPDATA%\CheeseCAD` and crash-recovery files in
 `%LOCALAPPDATA%\CheeseCAD\recovery`.
 
+## Updates
+
+The AppImage and the Windows and macOS installs update themselves. At start (Settings ▸ Check for updates at start)
+and from Help ▸ Check for updates, CheeseCAD looks for a newer release on GitHub and downloads it; a bar under the
+ribbon then offers **Restart now** (it asks to save unsaved work first), **When I quit**, or **What's new** (the
+release page). A nightly install updates to newer nightlies; a regular install never gets a nightly. The `.deb`,
+`.rpm` and tar.gz are updated like any other package.
+
+To try an update before publishing it, point a copy at a folder of `dotnet cheese package` output:
+`CHEESECAD_UPDATE_SOURCE=<folder>/releases ./CheeseCAD-linux-x64.AppImage`.
+
 ## Scripting a design
 
 A design can be written as a C# file that uses `CheeseCAD.Api`; run it with

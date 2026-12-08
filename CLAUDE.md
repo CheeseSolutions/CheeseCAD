@@ -64,6 +64,10 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
   `THIRD-PARTY-NOTICES.md`. OCCT (LGPL) is always a shared library next to the shims, never linked statically.
 - **Native builds in CI:** vcpkg on every OS (`native/vcpkg.json`, `native/triplets`). A change in `native/` runs
   `native.yml`, which rebuilds vcpkg's cache for all six RIDs (OCCT cold: over an hour); CI and releases restore it.
+- **Updates:** `Updates.cs` (Velopack, GitHub releases; a nightly install reads prereleases) and the bar in
+  `MainWindow` (`CheckForUpdates`). Only Velopack installs update; apply-on-startup stays off (`Program.cs`).
+  `CHEESECAD_UPDATE_SOURCE=<folder>` tries a locally packaged update. CheeseHub P4 replaces it with
+  `CheeseSolutions.Updater`.
 - **Dev hooks (env vars):** `CHEESECAD_X11=1` forces X11; `CHEESECAD_VIEW="yaw,pitch"` sets the camera for
   screenshots; `CHEESECAD_GL_DEBUG` logs GL errors; `CHEESECAD_SKETCH`, `CHEESECAD_TOOL`, `CHEESECAD_EDIT`,
   `CHEESECAD_CLICKS` and `CHEESECAD_SPIN` drive the UI automatically (`MainWindow.SimulateClicks`, `DevInput`).

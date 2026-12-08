@@ -53,8 +53,9 @@ Nightly builds: the pre-releases on the [releases page](https://github.com/Chees
 <!-- /cheese:install -->
 
 ## Updating
-CheeseCAD cannot update itself yet: install the newer release (or nightly) the same way. In-app updates come with a
-later version.
+The AppImage and the Windows and macOS installs update themselves: when a new release is out, CheeseCAD offers to
+restart into it, or to install it when you quit (Help ▸ Check for updates looks right away). A nightly install
+updates to newer nightlies. For the `.deb`, `.rpm` and tar.gz, install the new package.
 
 ## Development
 You need the .NET 11 SDK, CMake and a C++23 compiler. The native dependencies (OCCT, Eigen, Boost) come from vcpkg

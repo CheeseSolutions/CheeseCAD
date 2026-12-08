@@ -68,6 +68,8 @@ public sealed class MainWindow : Window
     private TitleBar _titleBar = null!;
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
+    private readonly Updates _updates = new();
+    private readonly Border _updateBar = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromRgb(45, 62, 84)), Padding = new Thickness(8, 4) };
     private string _glInfo = "";
     private string? _message;
     private bool _fitOnNextBuild = true;
@@ -137,6 +139,10 @@ public sealed class MainWindow : Window
             await WarnAboutMissingNativeLibraries();
             await AskToTrustScripts();
             await OfferRecovery();
+            if (_settings.CheckForUpdates)
+            {
+                await CheckForUpdates(quiet: true);
+            }
         };
 
         if (path is not null)
@@ -179,10 +185,11 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(_titleBar, Dock.Top);
         _ribbon = BuildRibbon();
         DockPanel.SetDock(_ribbon, Dock.Top);
+        DockPanel.SetDock(_updateBar, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
         var timeline = new Border { Child = _timeline, BorderBrush = Brushes.Black, BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
         DockPanel.SetDock(timeline, Dock.Bottom);
-        root.Children.AddRange([_titleBar, _ribbon, statusBar, timeline, middle]);
+        root.Children.AddRange([_titleBar, _ribbon, _updateBar, statusBar, timeline, middle]);
         return root;
     }
 
@@ -354,7 +361,11 @@ public sealed class MainWindow : Window
         var help = new MenuItem
         {
             Header = "_Help",
-            Items = { Item("_Keyboard shortcuts", () => _ = Dialogs.Shortcuts(this, _shortcuts), "F1") },
+            Items =
+            {
+                Item("_Keyboard shortcuts", () => _ = Dialogs.Shortcuts(this, _shortcuts), "F1"),
+                Item("Check for _updates", () => _ = CheckForUpdates(quiet: false)),
+            },
         };
         return new Menu { Items = { file, edit, view, sketch, solid, inspect, select, help } };
     }
@@ -567,6 +578,81 @@ public sealed class MainWindow : Window
             DropRecovery();
             Attach(new DesignSession(new Document(), null));
         }
+    }
+
+    // ---------------------------------------------------------------- updates
+
+    /// <summary>
+    /// Looks for a newer release and downloads it; then a bar under the ribbon offers to restart into it, or to install
+    /// it when CheeseCAD quits. <paramref name="quiet"/> (the check at start): no message when up to date or offline.
+    /// </summary>
+    private async Task CheckForUpdates(bool quiet)
+    {
+        if (!_updates.CanUpdate)
+        {
+            if (!quiet)
+            {
+                ShowMessage("This copy of CheeseCAD is updated by its package manager or by hand; the AppImage and the Windows and macOS installs update themselves.");
+            }
+            return;
+        }
+        try
+        {
+            if (!quiet)
+            {
+                ShowMessage("Checking for updates…");
+            }
+            var update = await _updates.DownloadNewerAsync();
+            if (update is not null)
+            {
+                ShowUpdate(update);
+            }
+            else if (!quiet)
+            {
+                ShowMessage("CheeseCAD is up to date.");
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException or UnauthorizedAccessException)
+        {
+            if (!quiet)
+            {
+                ShowMessage($"Could not check for updates: {e.Message}");
+            }
+        }
+    }
+
+    private void ShowUpdate(Velopack.UpdateInfo update)
+    {
+        var version = update.TargetFullRelease.Version.ToString();
+        Button Action(string text) => new() { Content = text, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2) };
+        var restart = Action("Restart now");
+        var onQuit = Action("When I quit");
+        var notes = Action("What's new");
+        restart.Click += async (_, _) =>
+        {
+            if (await ConfirmDiscard())
+            {
+                _closeConfirmed = true;
+                _updates.ApplyAndRestart(update);
+            }
+        };
+        onQuit.Click += (_, _) =>
+        {
+            _updates.ApplyOnExit(update);
+            _updateBar.IsVisible = false;
+            ShowMessage($"CheeseCAD {version} will be installed when you quit.");
+        };
+        notes.Click += (_, _) => _ = Launcher.LaunchUriAsync(Updates.ReleasePage(update));
+        _updateBar.Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                new TextBlock { Text = $"CheeseCAD {version} is ready to install.", VerticalAlignment = VerticalAlignment.Center },
+                restart, onQuit, notes,
+            },
+        };
+        _updateBar.IsVisible = true;
     }
 
     /// <summary>Asks before unsaved changes are lost; false means "don't".</summary>
