@@ -23,6 +23,9 @@ public sealed class Settings
     public int AutosaveSeconds { get; set; } = 60;
 
     public bool ShowGrid { get; set; } = true;
+
+    /// <summary>Look for a new release at start (installs that update themselves: AppImage, Windows, macOS).</summary>
+    public bool CheckForUpdates { get; set; } = true;
     public bool Orthographic { get; set; }
 
     /// <summary>Last export choices: format extension, quality name, one file per body.</summary>
