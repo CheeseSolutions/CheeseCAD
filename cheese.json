@@ -5,6 +5,10 @@
     "categories": "Graphics"
   },
   "rids": ["linux-x64", "linux-arm64", "win-x64", "win-arm64", "osx-arm64", "osx-x64"],
+  "sizeBudgetMB": {
+    "linux-x64": 230,
+    "win-x64": 325
+  },
   "exceptions": {
     "package-override:xunit.v3": "xunit.v3 4.x: the suite baseline pins 3.2.2 only for Avalonia.Headless.XUnit, which CheeseCAD's tests don't use."
   }
