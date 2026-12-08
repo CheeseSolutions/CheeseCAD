@@ -46,9 +46,10 @@ Not yet.
 
 ## Install
 <!-- cheese:install -->
-Not yet: there are no releases. Build from source (see [Development](#development)), or build the AppImage with
-`packaging/appimage/build-appimage.sh`.
+Not yet: there are no releases. Build from source (see [Development](#development)).
 <!-- /cheese:install -->
+
+To try a Linux build as one file, make an AppImage with `packaging/appimage/build-appimage.sh`.
 
 ## Updating
 Not yet.

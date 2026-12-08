@@ -1,4 +1,5 @@
 {
+  "rids": ["linux-x64", "win-x64"],
   "exceptions": {
     "package-override:xunit.v3": "xunit.v3 4.x: the suite baseline pins 3.2.2 only for Avalonia.Headless.XUnit, which CheeseCAD's tests don't use."
   }
