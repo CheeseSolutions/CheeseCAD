@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.6.0-preview.1
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.6.0-preview.2
     with:
       timeout-minutes: 60
       # xUnit v3 on Microsoft.Testing.Platform, one suite at a time: dotnet test ignores --minimum-expected-tests for
