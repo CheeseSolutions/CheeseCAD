@@ -2,7 +2,8 @@
 #
 # Needs Visual Studio 2022+ (or its Build Tools) with the "Desktop development with C++"
 # workload, which brings MSVC, CMake and vcpkg. Dependencies (OCCT, Eigen, Boost) are
-# built by vcpkg from native/vcpkg.json on the first run, which takes a while.
+# built by vcpkg from native/vcpkg.json on the first run, which takes a while. OCCT's DLLs
+# land next to the shims in native/build/lib (triplet x64-windows-cheese or arm64-windows-cheese).
 #
 #   pwsh native/build.ps1 [-Config Release|RelWithDebInfo|Debug] [-Clean]
 param(
@@ -36,7 +37,8 @@ if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
 
 Write-Host "CMake: $cmake"
 Write-Host "vcpkg: $env:VCPKG_ROOT"
-& $cmake -S $source -B $build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+$platform = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'ARM64' } else { 'x64' }
+& $cmake -S $source -B $build -A $platform "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $cmake --build $build --config $Config --parallel
 exit $LASTEXITCODE
