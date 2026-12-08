@@ -3,7 +3,7 @@
 A free, local-first, Fusion-style parametric CAD for solid modelling (3D-printed parts, PCB enclosures). C# on .NET 11
 with Avalonia 12 (code-only UI, no XAML) and its own OpenGL viewport (Silk.NET); Open CASCADE (OCCT) is the geometry
 kernel and FreeCAD's PlaneGCS the sketch solver, both behind native C++23 shims; Roslyn runs the C# scripting.
-Platforms: Linux (X11 and Wayland) and Windows; macOS has no native build yet.
+Platforms: Linux (X11 and Wayland), Windows and macOS (built in CI with vcpkg, not tried by hand yet).
 
 This app follows the [CheeseHub](https://github.com/CheeseSolutions/CheeseHub) standards; the `cheesehub` plugin is
 enabled in `.claude/settings.json` (skills such as `write-changelog-fragment` and `design-icon`).
@@ -20,7 +20,7 @@ dotnet test                                    # xUnit v3 on Microsoft.Testing.P
 dotnet run --project src/CheeseCAD.App -- examples/pcb-enclosure/out/enclosure.cheesecad
 dotnet run --project src/CheeseCAD.Cli -- info <design.cheesecad>             # the `cheesecad` command
 cd examples/pcb-enclosure && dotnet run enclosure.cs                          # a scripted design
-packaging/appimage/build-appimage.sh                                          # AppImage (Linux)
+dotnet tool restore && dotnet cheese package -r linux-x64 --version 0.1.0      # packages (CheeseHub's cheese tool)
 ```
 
 Prerequisites per OS: `docs/development.md`.
@@ -40,7 +40,8 @@ Prerequisites per OS: `docs/development.md`.
 | `src/CheeseCAD.App` | Avalonia shell: main window, ribbon, panels, sketch mode, feature dialogs, viewport |
 | `src/CheeseCAD.Cli` | The `cheesecad` command: runs the app, or `info`/`export`/`set` headless |
 | `tests/*` | One test project per library |
-| `packaging/` | App icon (`icon/icon.svg` is the master), AppImage script, Flatpak manifest, Linux desktop file and MIME type |
+| `packaging/` | App icon (`icon/icon.svg` is the master), Flatpak manifest, Linux desktop file, metainfo, MIME type and `nfpm.yaml` (deb/rpm) |
+| `native/triplets`, `.github/actions/cheese-native` | vcpkg triplets (OCCT shared, the rest static) and the CI build of the shims per RID |
 
 Project references (no cycles): Model → Kernel, Sketch; Scripting → Model; Api → Model, Scripting;
 Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Scripting. The model never references the UI.
@@ -60,14 +61,15 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
 - **Vendored PlaneGCS:** don't edit `native/third_party/planegcs/src`; FreeCAD-specific parts are stubbed in `compat/`,
   so updating stays a copy.
 - **Licensing:** GPL-3.0-or-later; dependencies must be GPL-compatible (ADR-0006). A new bundled component goes into
-  `THIRD-PARTY-NOTICES.md`. On Windows, OCCT is currently linked statically; the suite standard wants it dynamic before
-  Windows packages ship.
+  `THIRD-PARTY-NOTICES.md`. OCCT (LGPL) is always a shared library next to the shims, never linked statically.
+- **Native builds in CI:** vcpkg on every OS (`native/vcpkg.json`, `native/triplets`). A change in `native/` runs
+  `native.yml`, which rebuilds vcpkg's cache for all six RIDs (OCCT cold: over an hour); CI and releases restore it.
 - **Dev hooks (env vars):** `CHEESECAD_X11=1` forces X11; `CHEESECAD_VIEW="yaw,pitch"` sets the camera for
   screenshots; `CHEESECAD_GL_DEBUG` logs GL errors; `CHEESECAD_SKETCH`, `CHEESECAD_TOOL`, `CHEESECAD_EDIT`,
   `CHEESECAD_CLICKS` and `CHEESECAD_SPIN` drive the UI automatically (`MainWindow.SimulateClicks`, `DevInput`).
 - **Commits** need a DCO sign-off (`git commit -s`). User-visible changes get a changelog fragment in
-  `changes/unreleased/` (`write-changelog-fragment` skill). PRs are squash-merged; CI (`linux`, `windows`, `dco`) must
-  be green.
+  `changes/unreleased/` (`write-changelog-fragment` skill). PRs are squash-merged; CI (`ci / …` from CheeseHub's
+  `app-ci.yml`, and `dco`) must be green.
 
 ## Docs
 - `docs/usage.md`: every tool, shortcut and setting, as users see them.

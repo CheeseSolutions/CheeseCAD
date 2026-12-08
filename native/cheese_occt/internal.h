@@ -41,7 +41,8 @@ struct cc_mesh
 
 namespace cc
 {
-inline thread_local std::string g_lastError;
+// Defined once in cheese_occt.cpp: AppleClang emits a duplicate TLS initialiser for an inline thread_local.
+extern thread_local std::string g_lastError;
 
 inline int32_t fail(int32_t code, const std::string& message)
 {

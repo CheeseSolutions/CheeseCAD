@@ -16,10 +16,23 @@ CheeseCAD.slnx --severity warn` fixes them in the solution, and CI checks it wit
 `dotnet tool restore` then `dotnet cheese doctor` checks the repo against the CheeseHub standards (CI runs it with `--strict`: any warning fails the build). An
 accepted deviation goes in `cheese.json` with its reason.
 
+## Native dependencies
+
+OCCT, Eigen and Boost come from vcpkg ([native/vcpkg.json](../native/vcpkg.json)) whenever `VCPKG_ROOT` is set:
+always on Windows, and in CI and releases on every OS. The triplets in [native/triplets](../native/triplets) build OCCT
+as shared libraries (its LGPL wants it replaceable) and the rest statically, release only; the native build then copies
+OCCT's libraries next to the shims in `native/build/lib`, and the .NET build ships everything in that folder. Without
+`VCPKG_ROOT`, Linux builds against the distribution's packages instead (below), which is quicker to set up.
+
+CI builds the shims for each RID with [.github/actions/cheese-native](../.github/actions/cheese-native/action.yml)
+(CheeseHub ADR 0015). A cold vcpkg build of OCCT takes over an hour, so
+[.github/workflows/native.yml](../.github/workflows/native.yml) fills vcpkg's binary cache for all six RIDs whenever
+`native/` changes; CI and release jobs then restore it.
+
 ## Linux (Fedora)
 
 ```sh
-sudo dnf install opencascade-devel eigen3-devel boost-devel cmake gcc-c++ dotnet-sdk-10.0
+sudo dnf install opencascade-devel eigen3-devel boost-devel cmake gcc-c++ dotnet-sdk-11.0
 
 cmake -S native -B native/build
 cmake --build native/build -j$(nproc)
@@ -48,12 +61,32 @@ dotnet run --project src/CheeseCAD.App
 
 `native/build.ps1` finds Visual Studio's CMake and vcpkg (or uses `VCPKG_ROOT`), builds
 OCCT, Eigen and Boost from [native/vcpkg.json](../native/vcpkg.json) on the first run
-(this takes a while; later runs reuse vcpkg's binary cache), and links them statically
-into `native/build/lib/cheese_occt.dll` and `cheese_gcs.dll`.
+(this takes a while; later runs reuse vcpkg's binary cache), and leaves
+`cheese_occt.dll`, `cheese_gcs.dll` and OCCT's `TK*.dll` in `native/build/lib`.
+
+## macOS
+
+Xcode's command line tools, CMake and vcpkg (`git clone https://github.com/microsoft/vcpkg`, then
+`./vcpkg/bootstrap-vcpkg.sh` and `export VCPKG_ROOT=$PWD/vcpkg`), plus the .NET 11 SDK. Then the Linux commands above:
+the first native build builds OCCT with vcpkg.
 
 ## Packages
 
-- AppImage: `packaging/appimage/build-appimage.sh` builds a self-contained AppDir
-  (with OCCT and TBB) in `artifacts/appimage`, and packs it if `appimagetool` is
-  on PATH. `CheeseCAD-x86_64.AppImage info part.cheesecad` runs the CLI.
+The CheeseHub `cheese` tool builds them (CheeseHub `docs/guides/cheese-tool.md`); `cheese.json` has the app's settings.
+
+```sh
+dotnet tool restore
+dotnet cheese publish -r linux-x64       # artifacts/publish/linux-x64: self-contained, the app and `cheesecad`
+dotnet cheese package -r linux-x64 --version 0.1.0   # AppImage, tar.gz, deb, rpm (+ Velopack's update packages)
+```
+
+- Build the native shims with vcpkg first (`VCPKG_ROOT` set), so OCCT is bundled; a build against the system's OCCT
+  only runs where that OCCT is installed.
+- The publish is self-contained without trimming, Native AOT or ReadyToRun: Roslyn compiles scripts at run time, and
+  ReadyToRun added 80 MB. The app's publish brings the `cheesecad` command along (`CheesePublishCli` in
+  `CheeseCAD.App.csproj`).
+- The packages start `CheeseCAD.App`; given a command verb (`info`, `export`, `set`, `help`) it runs `cheesecad`, so
+  `CheeseCAD.AppImage export part.cheesecad -o part.step` works.
+- Releases, nightlies and the release PR: CheeseHub `docs/guides/release-process.md` (`.github/workflows/release.yml`,
+  `nightly.yml`). Changelog fragments go in `changes/unreleased/`.
 - Flatpak: `packaging/flatpak/` (manifest written, not yet built; see its README).

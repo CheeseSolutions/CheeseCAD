@@ -4,6 +4,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <RootNamespace>CheeseCAD.Kernel</RootNamespace>
+    <!-- cheese_occt's OCCT libraries travel with it when the native build bundled them (vcpkg builds). -->
+    <CheeseNativeDependencies>true</CheeseNativeDependencies>
   </PropertyGroup>
   <ItemGroup>
     <CheeseNativeLibrary Include="cheese_occt" />

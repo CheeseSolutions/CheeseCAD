@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the Flatpak, deb and rpm (software centres, Flathub). `dotnet cheese package` adds the
+     release entry for the version it builds. -->
+<component type="desktop-application">
+  <id>io.github.CheeseSolutions.CheeseCAD</id>
+  <name>CheeseCAD</name>
+  <summary>Parametric CAD for solid modelling and 3D printing, scriptable in C#</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.lpeter1997">
+    <name>Peter Lenkefi</name>
+  </developer>
+  <description>
+    <p>
+      CheeseCAD models parts the way the big parametric CAD tools do: constrained sketches, features on a timeline
+      you can roll back and edit, and parameters that drive everything. A typed C# API builds and edits the same
+      timeline, so a design can be drawn, written as code, or both. Your files stay on your computer, in open formats.
+    </p>
+    <ul>
+      <li>Sketcher with dimensions and geometric constraints</li>
+      <li>Extrude, revolve, hole, fillet, chamfer, shell, combine, patterns and mirror, each with a live preview</li>
+      <li>A timeline of features, and parameters with expressions</li>
+      <li>C# scripting: whole designs as code, or script features with an in-app editor</li>
+      <li>STEP and BREP import; STL, 3MF, STEP and BREP export</li>
+      <li>A command line to inspect, re-parameterise and export designs</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.CheeseSolutions.CheeseCAD.desktop</launchable>
+  <url type="homepage">https://github.com/CheeseSolutions/CheeseCAD</url>
+  <url type="bugtracker">https://github.com/CheeseSolutions/CheeseCAD/issues</url>
+  <url type="vcs-browser">https://github.com/CheeseSolutions/CheeseCAD</url>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>cheesecad</binary>
+    <mediatype>application/x-cheesecad</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <categories>
+    <category>Graphics</category>
+    <category>3DGraphics</category>
+    <category>Engineering</category>
+  </categories>
+  <releases>
+    <!-- @RELEASES@ -->
+  </releases>
+</component>

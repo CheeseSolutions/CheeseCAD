@@ -1,12 +1,26 @@
 cmake_minimum_required(VERSION 3.24)
 
-# Windows: dependencies come from vcpkg (native/vcpkg.json), linked statically into the
-# shims so each shim is a single DLL that needs nothing but the MSVC runtime.
-if(WIN32 AND NOT DEFINED VCPKG_TARGET_TRIPLET)
-    set(VCPKG_TARGET_TRIPLET x64-windows-static-md CACHE STRING "")
-endif()
-if(WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT})
+# Dependencies come from vcpkg (native/vcpkg.json) when VCPKG_ROOT is set or a vcpkg toolchain is given: always on
+# Windows, and in CI and releases on every OS (.github/actions/cheese-native). Otherwise from the system's packages
+# (Fedora: opencascade-devel eigen3-devel boost-devel). The triplets in native/triplets build OCCT as shared libraries
+# (its LGPL wants it replaceable) and the rest statically; the build copies OCCT next to the shims (below).
+set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets" CACHE STRING "")
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT})
     set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "")
+endif()
+if(DEFINED CMAKE_TOOLCHAIN_FILE AND NOT DEFINED VCPKG_TARGET_TRIPLET)
+    if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+        set(_cheese_arch arm64)
+    else()
+        set(_cheese_arch x64)
+    endif()
+    if(CMAKE_HOST_WIN32)
+        set(VCPKG_TARGET_TRIPLET ${_cheese_arch}-windows-cheese CACHE STRING "")
+    elseif(CMAKE_HOST_APPLE)
+        set(VCPKG_TARGET_TRIPLET ${_cheese_arch}-osx-cheese CACHE STRING "")
+    else()
+        set(VCPKG_TARGET_TRIPLET ${_cheese_arch}-linux-cheese CACHE STRING "")
+    endif()
 endif()
 
 project(CheeseCADNative LANGUAGES CXX)
@@ -25,8 +39,13 @@ endif()
 # ($<0:> keeps multi-config generators such as Visual Studio from adding a Release/ folder.)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/$<0:>)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/$<0:>)
-# Find sibling shims and OCCT next to the library at runtime.
+# Find sibling shims and OCCT next to the library at runtime (the build copies OCCT there when it comes from vcpkg).
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+if(APPLE)
+    set(CMAKE_BUILD_RPATH "@loader_path")
+elseif(UNIX)
+    set(CMAKE_BUILD_RPATH "$ORIGIN")
+endif()
 
 # ---------------------------------------------------------------- PlaneGCS / cheese_gcs
 # Eigen 3.3+ (Fedora ships 5.x, whose config rejects a "3.3" request, so no version here).
@@ -90,4 +109,19 @@ if(MSVC)
         target_compile_definitions(${target} PRIVATE _USE_MATH_DEFINES NOMINMAX)
     endforeach()
     target_compile_options(planegcs PRIVATE /W0)
+endif()
+
+# ---------------------------------------------------------------- Bundled OCCT
+# With vcpkg, copy the shared libraries the shims load (OCCT) into build/lib, so that folder is complete and the .NET
+# build ships all of it (NativeLibraries.targets). Windows: vcpkg's applocal step copies the DLLs there already.
+if(DEFINED VCPKG_INSTALLED_DIR AND NOT WIN32)
+    foreach(target cheese_gcs cheese_occt)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                "-DLIBRARY=$<TARGET_FILE:${target}>"
+                "-DSEARCH=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib"
+                "-DDESTINATION=$<TARGET_FILE_DIR:${target}>"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle-deps.cmake"
+            VERBATIM)
+    endforeach()
 endif()

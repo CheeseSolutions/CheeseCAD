@@ -1,0 +1,41 @@
+# Builds native/ for every RID with vcpkg (.github/actions/cheese-native) and fills its binary cache. A cold OCCT build
+# takes over an hour, longer than the hub's CI and release jobs allow: this workflow has no such limit. On `main` the
+# cache is shared with every branch; on a PR, with that PR's jobs.
+name: native
+
+on:
+  push:
+    branches: [main]
+    paths: [native/**, .github/actions/cheese-native/**, .github/workflows/native.yml]
+  pull_request:
+    paths: [native/**, .github/actions/cheese-native/**, .github/workflows/native.yml]
+  workflow_dispatch:
+
+# Queue, never cancel: a cold OCCT build is an hour of work whose cache the next run needs. (On a PR every push matches
+# the paths filter, which looks at the whole PR.)
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: ubuntu-22.04-arm, rid: linux-arm64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: windows-11-arm, rid: win-arm64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/cheese-native
+        with:
+          rid: ${{ matrix.rid }}

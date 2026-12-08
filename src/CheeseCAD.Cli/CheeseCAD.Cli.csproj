@@ -4,6 +4,12 @@
     <RootNamespace>CheeseCAD.Cli</RootNamespace>
     <AssemblyName>cheesecad</AssemblyName>
   </PropertyGroup>
+  <!-- Published by the app's publish, next to it (CheeseCAD.App.csproj, CheesePublishCli). -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <!-- English only: Roslyn's translated messages would add a folder per language. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />
     <ProjectReference Include="../CheeseCAD.Scripting/CheeseCAD.Scripting.csproj" />

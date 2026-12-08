@@ -1,0 +1,66 @@
+# CheeseCAD's native prerequisites (CheeseHub ADR 0015): the hub's CI and release jobs run this before building, with
+# the job's RID. It builds native/ (cheese_occt, cheese_gcs) against vcpkg's OCCT, Eigen and Boost (native/vcpkg.json,
+# triplets in native/triplets) and leaves native/build/lib complete: the shims plus OCCT's shared libraries.
+#
+# vcpkg's binary cache is kept in the Actions cache per RID. A cold OCCT build takes longer than the hub's 60-minute
+# jobs, so native.yml (no such limit) fills the cache whenever native/ changes; on `main` it is shared with every branch.
+name: cheese-native
+description: Build CheeseCAD's native shims and bundle OCCT for one RID
+inputs:
+  rid:
+    description: "The RID to build for (linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64, osx-x64)"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Triplet
+      id: triplet
+      shell: bash
+      run: |
+        case "${{ inputs.rid }}" in
+          linux-x64) t=x64-linux-cheese ;; linux-arm64) t=arm64-linux-cheese ;;
+          win-x64) t=x64-windows-cheese; echo "platform=-A x64" >> "$GITHUB_OUTPUT" ;;
+          win-arm64) t=arm64-windows-cheese; echo "platform=-A ARM64" >> "$GITHUB_OUTPUT" ;;
+          osx-arm64) t=arm64-osx-cheese ;; osx-x64) t=x64-osx-cheese ;;
+          *) echo "::error::cheese-native: unknown RID ${{ inputs.rid }}"; exit 1 ;;
+        esac
+        echo "triplet=$t" >> "$GITHUB_OUTPUT"
+        echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+        echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TEMP/vcpkg-archives,readwrite" >> "$GITHUB_ENV"
+        mkdir -p "$RUNNER_TEMP/vcpkg-archives"
+
+    # Ubuntu 22.04 (the suite's glibc baseline): GCC 12 for C++23, and the X11/OpenGL headers OCCT's visualization
+    # toolkits build against. vcpkg on ARM Linux uses the system's CMake and Ninja.
+    - name: Linux prerequisites
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq g++-12 ninja-build libgl-dev libglu1-mesa-dev libx11-dev libxext-dev libxi-dev >/dev/null
+        { echo "CC=gcc-12"; echo "CXX=g++-12"; } >> "$GITHUB_ENV"
+        if [ "${{ inputs.rid }}" = linux-arm64 ]; then echo "VCPKG_FORCE_SYSTEM_BINARIES=1" >> "$GITHUB_ENV"; fi
+
+    # The whole registry history: native/vcpkg.json pins a baseline and an OCCT version override.
+    - name: vcpkg
+      shell: bash
+      run: |
+        git clone -q https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+        if [ "$RUNNER_OS" = Windows ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
+
+    - name: vcpkg binary cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-archives
+        key: vcpkg-${{ inputs.rid }}-${{ hashFiles('native/vcpkg.json', 'native/triplets/*.cmake') }}
+        # vcpkg names each archive by its ABI hash, so an older cache is a safe start: only what changed is rebuilt.
+        restore-keys: vcpkg-${{ inputs.rid }}-
+
+    - name: Build native shims
+      shell: bash
+      run: |
+        cmake -S native -B native/build ${{ steps.triplet.outputs.platform }} \
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+          -DVCPKG_TARGET_TRIPLET=${{ steps.triplet.outputs.triplet }} -DVCPKG_INSTALL_OPTIONS=--clean-after-build \
+          -DCMAKE_BUILD_TYPE=Release
+        cmake --build native/build --config Release --parallel
+        ls -la native/build/lib

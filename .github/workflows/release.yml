@@ -1,0 +1,31 @@
+# Releases from CheeseHub's reusable workflow (CheeseHub docs/guides/release-process.md, ADR 0014). Run by hand: it
+# opens (or updates) the release PR "Release vX.Y.Z" from changes/unreleased/. Merging that PR changes CHANGELOG.md on
+# main, which runs this again and publishes the release: every RID built and packaged (each build runs
+# .github/actions/cheese-native first, ADR 0015), the GitHub release, and the manifests. dry_run builds everything and
+# releases nothing. The hub tag moves with the SDK and tool pins.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override (default: computed from changes/unreleased)"
+        required: false
+      dry_run:
+        description: "Dry run: build every RID, release nothing"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+jobs:
+  release:
+    # A called workflow gets no more than this: tags, releases and uploads.
+    permissions:
+      contents: write
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-release.yml@v0.6.0-preview.1
+    with:
+      version: ${{ inputs.version || '' }}
+      dry-run: ${{ inputs.dry_run || false }}
+    secrets: inherit
