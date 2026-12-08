@@ -39,6 +39,8 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
 
+thread_local std::string cc::g_lastError;
+
 namespace
 {
 // OCCT prints progress (e.g. STEP transfer statistics) to stdout by default; a
