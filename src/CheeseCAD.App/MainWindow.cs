@@ -17,6 +17,7 @@ using CheeseCAD.Model.Features;
 using CheeseCAD.Model.References;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -28,14 +29,7 @@ namespace CheeseCAD.App;
 [SuppressMessage("Design", "CA1001", Justification = "An Avalonia window releases what it owns in OnClosed, not through IDisposable.")]
 public sealed class MainWindow : Window
 {
-    internal static readonly Vector3[] Palette =
-    [
-        new(0.93f, 0.74f, 0.27f),
-        new(0.62f, 0.70f, 0.78f),
-        new(0.55f, 0.76f, 0.55f),
-        new(0.85f, 0.55f, 0.45f),
-        new(0.70f, 0.60f, 0.82f),
-    ];
+    internal static Vector3[] Palette => AppTheme.BodyColors;
 
     private readonly Viewport _viewport = new();
     private readonly ViewCube _viewCube;
@@ -44,7 +38,7 @@ public sealed class MainWindow : Window
     private readonly PropertiesPanel _properties = new();
     private readonly TimelineStrip _timeline = new();
     private readonly TextBlock _status = new() { Margin = new Thickness(8, 3), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-    private readonly TextBlock _hoverInfo = new() { Margin = new Thickness(8, 3), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, Foreground = Brushes.Gray };
+    private readonly TextBlock _hoverInfo = new() { Margin = new Thickness(8, 3), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, Foreground = AppTheme.Brush(ThemeKeys.TextMuted) };
     private readonly HashSet<PickId> _selection = [];
     private readonly SketchOverlay _sketchOverlay;
     private readonly Canvas _inputLayer = new();
@@ -69,7 +63,7 @@ public sealed class MainWindow : Window
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
     private readonly UpdateFlow _updates;
-    private readonly Border _updateBar = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromRgb(45, 62, 84)), Padding = new Thickness(8, 4) };
+    private readonly Border _updateBar = new() { IsVisible = false, Background = AppTheme.Brush(ThemeKeys.AccentSoft), Padding = new Thickness(8, 4) };
     private string _glInfo = "";
     private string? _message;
     private bool _fitOnNextBuild = true;
@@ -171,10 +165,10 @@ public sealed class MainWindow : Window
 
         var middle = new Grid { ColumnDefinitions = new ColumnDefinitions("240,4,*,4,330") };
         Grid.SetColumn(_browser, 0);
-        var leftSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Black };
+        var leftSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = AppTheme.Brush(ThemeKeys.Border) };
         Grid.SetColumn(leftSplitter, 1);
         Grid.SetColumn(viewportArea, 2);
-        var rightSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Black };
+        var rightSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = AppTheme.Brush(ThemeKeys.Border) };
         Grid.SetColumn(rightSplitter, 3);
         Grid.SetColumn(right, 4);
         middle.Children.AddRange([_browser, leftSplitter, viewportArea, rightSplitter, right]);
@@ -189,7 +183,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(_ribbon, Dock.Top);
         DockPanel.SetDock(_updateBar, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
-        var timeline = new Border { Child = _timeline, BorderBrush = Brushes.Black, BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
+        var timeline = new Border { Child = _timeline, BorderBrush = AppTheme.Brush(ThemeKeys.Border), BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
         DockPanel.SetDock(timeline, Dock.Bottom);
         root.Children.AddRange([_titleBar, _ribbon, _updateBar, statusBar, timeline, middle]);
         return root;

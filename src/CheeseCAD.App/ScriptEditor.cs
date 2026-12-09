@@ -10,6 +10,7 @@ using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Highlighting;
 using AvaloniaEdit.Rendering;
+using CheeseSolutions.Avalonia;
 using Microsoft.CodeAnalysis.Completion;
 
 namespace CheeseCAD.App;
@@ -43,16 +44,17 @@ public sealed class ScriptEditorWindow : Window
             ShowLineNumbers = true,
             FontFamily = MonospaceFont(),
             FontSize = 13,
-            SyntaxHighlighting = DarkCSharp(),
-            Background = new SolidColorBrush(Color.FromRgb(28, 30, 34)),
-            Foreground = new SolidColorBrush(Color.FromRgb(220, 222, 228)),
-            LineNumbersForeground = new SolidColorBrush(Color.FromRgb(110, 115, 125)),
+            SyntaxHighlighting = ThemedCSharp(),
+            Background = AppTheme.Brush(ThemeKeys.Background),
+            Foreground = AppTheme.Brush(ThemeKeys.SyntaxPlain),
+            LineNumbersForeground = AppTheme.Brush(ThemeKeys.TextFaint),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
         };
         _editor.Options.ConvertTabsToSpaces = true;
         _editor.Options.IndentationSize = 4;
         _editor.Options.HighlightCurrentLine = true;
         _editor.TextArea.TextView.BackgroundRenderers.Add(_underlines);
+        AppTheme.Follow(_editor, _editor.TextArea.TextView.Redraw);
         _editor.TextArea.TextEntered += (_, e) =>
         {
             if (e.Text is [var c] && (c == '.' || (char.IsLetter(c) && _completion is null)))
@@ -104,7 +106,7 @@ public sealed class ScriptEditorWindow : Window
             root.Children.Add(control);
         }
         help.Margin = new Thickness(0, 0, 0, 6);
-        root.Children.Add(new Border { BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Child = _editor });
+        root.Children.Add(new Border { BorderBrush = AppTheme.Brush(ThemeKeys.Border), BorderThickness = new Thickness(1), Child = _editor });
         Content = root;
         Background = Ui.PanelBackground;
 
@@ -148,34 +150,42 @@ public sealed class ScriptEditorWindow : Window
         return new FontFamily(PreferredFonts.FirstOrDefault(installed.Contains) ?? "monospace");
     }
 
-    private static IHighlightingDefinition? _darkCSharp;
+    private static IHighlightingDefinition? _themedCSharp;
 
-    /// <summary>The C# highlighting recoloured for a dark background (VS Code-like).</summary>
-    private static IHighlightingDefinition? DarkCSharp()
+    /// <summary>The C# highlighting in the suite's code colours (they follow a theme switch).</summary>
+    private static IHighlightingDefinition? ThemedCSharp()
     {
-        if (_darkCSharp is not null || HighlightingManager.Instance.GetDefinition("C#") is not { } definition)
+        if (_themedCSharp is not null || HighlightingManager.Instance.GetDefinition("C#") is not { } definition)
         {
-            return _darkCSharp;
+            return _themedCSharp;
         }
         foreach (var color in definition.NamedHighlightingColors)
         {
             var name = color.Name ?? "";
-            var rgb = name switch
+            var key = name switch
             {
-                _ when name.Contains("Comment", StringComparison.Ordinal) => Color.FromRgb(106, 153, 85),
-                _ when name.Contains("String", StringComparison.Ordinal) || name == "Char" => Color.FromRgb(206, 145, 120),
-                _ when name.Contains("Number", StringComparison.Ordinal) => Color.FromRgb(181, 206, 168),
-                "MethodCall" => Color.FromRgb(220, 220, 170),
-                "Preprocessor" => Color.FromRgb(155, 155, 155),
-                "Punctuation" => Color.FromRgb(212, 212, 212),
+                _ when name.Contains("Comment", StringComparison.Ordinal) => ThemeKeys.SyntaxComment,
+                _ when name.Contains("String", StringComparison.Ordinal) || name == "Char" => ThemeKeys.SyntaxString,
+                _ when name.Contains("Number", StringComparison.Ordinal) => ThemeKeys.SyntaxNumber,
+                "MethodCall" => ThemeKeys.SyntaxFunction,
+                "Preprocessor" => ThemeKeys.SyntaxMeta,
+                "Punctuation" => ThemeKeys.SyntaxPunctuation,
                 _ when name.Contains("Keyword", StringComparison.Ordinal) || name is "Modifiers" or "Visibility" or "TrueFalse" or "GetSetAddRemove" or "ParameterModifiers"
-                    => Color.FromRgb(86, 156, 214),
-                _ => Color.FromRgb(156, 220, 254),
+                    => ThemeKeys.SyntaxKeyword,
+                _ => ThemeKeys.SyntaxType,
             };
-            color.Foreground = new SimpleHighlightingBrush(rgb);
+            color.Foreground = new ThemeHighlightingBrush(key);
             color.Background = null;
         }
-        return _darkCSharp = definition;
+        return _themedCSharp = definition;
+    }
+
+    /// <summary>A highlighting colour that reads the theme's live brush, so a switch recolours the code.</summary>
+    private sealed class ThemeHighlightingBrush(string key) : HighlightingBrush
+    {
+        public override IBrush GetBrush(ITextRunConstructionContext context) => AppTheme.Brush(key);
+
+        public override string ToString() => key;
     }
 
     private void Run()
@@ -304,8 +314,8 @@ public sealed class ScriptEditorWindow : Window
     /// <summary>Squiggly underlines under errors (red) and warnings (yellow).</summary>
     private sealed class DiagnosticRenderer : IBackgroundRenderer
     {
-        private static readonly IPen Error = new Pen(new SolidColorBrush(Color.FromRgb(240, 80, 70)), 1.2);
-        private static readonly IPen Warning = new Pen(new SolidColorBrush(Color.FromRgb(230, 180, 60)), 1.2);
+        private static IPen Error => new Pen(AppTheme.Brush(ThemeKeys.Danger), 1.2);
+        private static IPen Warning => new Pen(AppTheme.Brush(ThemeKeys.Warning), 1.2);
 
         public IReadOnlyList<ScriptDiagnostic> Diagnostics { get; set; } = [];
         public KnownLayer Layer => KnownLayer.Selection;

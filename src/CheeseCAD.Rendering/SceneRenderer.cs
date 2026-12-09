@@ -38,6 +38,13 @@ public sealed record Highlights(PickId? Hover, IReadOnlyCollection<PickId> Selec
     public static Highlights None { get; } = new(null, []);
 }
 
+/// <summary>The renderer's colours (0–1 RGB); the app sets them from its theme.</summary>
+public sealed record SceneColors(Vector3 Background, Vector3 Edge, Vector3 Hover, Vector3 Selected, Vector3 Grid)
+{
+    /// <summary>Until the app sets its own: a dark grey scene, blue highlights.</summary>
+    public static SceneColors Default { get; } = new(new(0.11f, 0.11f, 0.125f), new(0.08f, 0.08f, 0.09f), new(0.45f, 0.80f, 1.00f), new(0.20f, 0.55f, 1.00f), new(0.25f, 0.25f, 0.27f));
+}
+
 /// <summary>
 /// The viewport renderer: shaded bodies with edges and silhouettes, hover/selection
 /// highlighting and an ID buffer for picking faces, edges and vertices. Runs on desktop
@@ -46,11 +53,9 @@ public sealed record Highlights(PickId? Hover, IReadOnlyCollection<PickId> Selec
 /// </summary>
 public sealed class SceneRenderer : IDisposable
 {
-    private static readonly Vector3 Background = new(0.17f, 0.18f, 0.20f);
-    private static readonly Vector3 EdgeColor = new(0.08f, 0.08f, 0.09f);
-    private static readonly Vector3 HoverColor = new(0.45f, 0.80f, 1.00f);
-    private static readonly Vector3 SelectedColor = new(0.20f, 0.55f, 1.00f);
-    private static readonly Vector3 GridColor = new(0.27f, 0.28f, 0.31f);
+    /// <summary>The colours of the next frame.</summary>
+    public SceneColors Colors { get; set; } = SceneColors.Default;
+
 
     private readonly GL _gl;
     private readonly bool _isEs;
@@ -133,7 +138,7 @@ public sealed class SceneRenderer : IDisposable
     {
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)framebuffer);
         _gl.Viewport(0, 0, (uint)width, (uint)height);
-        _gl.ClearColor(Background.X, Background.Y, Background.Z, 1f);
+        _gl.ClearColor(Colors.Background.X, Colors.Background.Y, Colors.Background.Z, 1f);
         ClearDepthToFar();
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         if (width == 0 || height == 0)
@@ -149,7 +154,7 @@ public sealed class SceneRenderer : IDisposable
             _gl.DepthMask(false);
             // Fade out towards the rim so the far, dense lines don't shimmer.
             var fade = new Vector4(_gridCenter, _gridRadius);
-            DrawSegments(frame, _gridBuffer, null, 0, _gridAxisStart, 1, GridColor, fade: fade);
+            DrawSegments(frame, _gridBuffer, null, 0, _gridAxisStart, 1, Colors.Grid, fade: fade);
             DrawSegments(frame, _gridBuffer, null, _gridAxisStart, 1, 1.5f, new Vector3(0.75f, 0.25f, 0.25f), fade: fade);
             DrawSegments(frame, _gridBuffer, null, _gridAxisStart + 1, 1, 1.5f, new Vector3(0.30f, 0.65f, 0.30f), fade: fade);
             _gl.DepthMask(true);
@@ -168,11 +173,11 @@ public sealed class SceneRenderer : IDisposable
         _gl.DepthFunc(DepthFunction.Lequal);
         foreach (var id in highlights.Selected.Where(h => h.Kind is PickKind.Face or PickKind.Body))
         {
-            DrawFaceHighlight(frame, id, SelectedColor);
+            DrawFaceHighlight(frame, id, Colors.Selected);
         }
         if (highlights.Hover is { Kind: PickKind.Face or PickKind.Body } hover && !highlights.Selected.Contains(hover))
         {
-            DrawFaceHighlight(frame, hover, HoverColor);
+            DrawFaceHighlight(frame, hover, Colors.Hover);
         }
         _gl.Disable(EnableCap.PolygonOffsetFill);
         _gl.Disable(EnableCap.CullFace);
@@ -193,7 +198,7 @@ public sealed class SceneRenderer : IDisposable
         }
         foreach (var (body, _) in Visible().Where(b => !b.Body.IsGhost))
         {
-            Edges(body, EdgeColor);
+            Edges(body, Colors.Edge);
         }
 
         // See-through bodies last: blended over everything opaque, without hiding what's behind.
@@ -211,7 +216,7 @@ public sealed class SceneRenderer : IDisposable
             _gl.Disable(EnableCap.CullFace);
             foreach (var (body, _) in ghosts)
             {
-                Edges(body, Vector3.Lerp(Background, body.Color, 0.8f));
+                Edges(body, Vector3.Lerp(Colors.Background, body.Color, 0.8f));
             }
             _gl.DepthMask(true);
             _gl.Disable(EnableCap.Blend);
@@ -220,11 +225,11 @@ public sealed class SceneRenderer : IDisposable
         // Highlighted edges and vertices on top.
         foreach (var id in highlights.Selected)
         {
-            DrawPointHighlight(frame, id, SelectedColor);
+            DrawPointHighlight(frame, id, Colors.Selected);
         }
         if (highlights.Hover is { } h && !highlights.Selected.Contains(h))
         {
-            DrawPointHighlight(frame, h, HoverColor);
+            DrawPointHighlight(frame, h, Colors.Hover);
         }
 
         _gl.DepthFunc(DepthFunction.Less);

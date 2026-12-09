@@ -5,6 +5,7 @@ using Avalonia.Controls.Chrome;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -16,8 +17,8 @@ namespace CheeseCAD.App;
 public sealed class TitleBar : UserControl
 {
     public const double BarHeight = 34;
-    public static readonly IBrush BarBackground = new SolidColorBrush(Color.FromRgb(30, 32, 36));
-    private static readonly IBrush TitleForeground = new SolidColorBrush(Color.FromRgb(200, 204, 212));
+    public static IBrush BarBackground => AppTheme.Brush(ThemeKeys.Background);
+    private static IBrush TitleForeground => AppTheme.Brush(ThemeKeys.TextMuted);
 
     private readonly TextBlock _title = new()
     {

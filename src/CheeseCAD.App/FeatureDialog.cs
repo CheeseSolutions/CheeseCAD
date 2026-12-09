@@ -14,6 +14,7 @@ using CheeseCAD.Model.References;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -47,15 +48,16 @@ public sealed record DragHandle(Vec3 Base, Vec3 Direction, double Value, double 
 /// <summary>Draws a dialog's drag handles over the viewport.</summary>
 public sealed class HandleOverlay : Control
 {
-    private static readonly IPen Shaft = new Pen(new SolidColorBrush(Color.FromRgb(90, 170, 255)), 2);
-    private static readonly IBrush Knob = new SolidColorBrush(Color.FromRgb(90, 170, 255));
-    private static readonly IBrush HotKnob = new SolidColorBrush(Color.FromRgb(255, 190, 60));
+    private static IPen Shaft => new Pen(AppTheme.Brush(ThemeKeys.Accent), 2);
+    private static IBrush Knob => AppTheme.Brush(ThemeKeys.Accent);
+    private static IBrush HotKnob => AppTheme.Brush(AppTheme.PreSelection);
     private readonly Viewport _viewport;
 
     public HandleOverlay(Viewport viewport)
     {
         _viewport = viewport;
         IsHitTestVisible = false;
+        AppTheme.Follow(this);
     }
 
     public IReadOnlyList<DragHandle> Handles { get; set; } = [];
@@ -78,7 +80,7 @@ public sealed class HandleOverlay : Control
                 continue;
             }
             context.DrawLine(Shaft, s.Base, s.Tip);
-            context.DrawEllipse(i == Hot ? HotKnob : Knob, new Pen(Brushes.White, 1.5), s.Tip, 6, 6);
+            context.DrawEllipse(i == Hot ? HotKnob : Knob, new Pen(AppTheme.Brush(ThemeKeys.Background), 1.5), s.Tip, 6, 6);
         }
     }
 }
@@ -92,7 +94,7 @@ public sealed class HandleOverlay : Control
 public sealed class FeatureDialog : IPanelTool
 {
     private static readonly ConditionalWeakTable<Shape, BodyGeometry> RegionGeometry = new();
-    private static readonly IBrush ActiveBrush = new SolidColorBrush(Color.FromRgb(50, 90, 150));
+    private static IBrush ActiveBrush => AppTheme.Brush(ThemeKeys.AccentMedium);
 
     private readonly DesignSession _session;
     private readonly Viewport _viewport;
@@ -193,8 +195,8 @@ public sealed class FeatureDialog : IPanelTool
         };
         Panel = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(235, 36, 38, 42)),
-            BorderBrush = Brushes.Black,
+            Background = AppTheme.Brush(ThemeKeys.Raised),
+            BorderBrush = AppTheme.Brush(ThemeKeys.Border),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Width = 300,
@@ -906,8 +908,8 @@ public sealed class FeatureDialog : IPanelTool
                 var c = points.Plane.ToWorld(point.Position) + points.Plane.Normal * 0.05;
                 var (x, y) = (points.Plane.XDirection * r, points.Plane.YDirection * r);
                 System.Numerics.Vector3 N(Vec3 q) => new((float)q.X, (float)q.Y, (float)q.Z);
-                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - x), N(c + x)), new System.Numerics.Vector3(1f, 0.75f, 0.25f), Pickable: false));
-                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - y), N(c + y)), new System.Numerics.Vector3(1f, 0.75f, 0.25f), Pickable: false));
+                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - x), N(c + x)), AppTheme.Rgb(AppTheme.Construction), Pickable: false));
+                _extra.Add(new SceneBody(BodyGeometry.Line(N(c - y), N(c + y)), AppTheme.Rgb(AppTheme.Construction), Pickable: false));
             }
         }
     }
@@ -958,7 +960,7 @@ public sealed class FeatureDialog : IPanelTool
             foreach (var region in sketch.Regions)
             {
                 _regions.Add(new RegionPick(id, sketch, region));
-                var color = selected.Contains(region) ? new Vector3(0.25f, 0.55f, 1f) : new Vector3(0.5f, 0.56f, 0.66f);
+                var color = selected.Contains(region) ? AppTheme.Rgb(AppTheme.Selection) : AppTheme.Rgb(ThemeKeys.TextMuted);
                 _extra.Add(new SceneBody(Lifted(region.Face, sketch.Plane.Normal, state), color));
             }
         }

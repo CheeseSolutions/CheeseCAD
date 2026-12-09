@@ -26,6 +26,9 @@ public sealed class Settings
     public bool CheckForUpdates { get; set; } = true;
     public bool Orthographic { get; set; }
 
+    /// <summary>System, Light, Dark or High contrast (CheeseSolutions.Avalonia <c>CheeseTheme.Choices</c>).</summary>
+    public string Theme { get; set; } = "System";
+
     /// <summary>The release "Skip" was pressed for; not offered at start again.</summary>
     public string? SkippedVersion { get; set; }
 

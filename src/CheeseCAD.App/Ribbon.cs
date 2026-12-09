@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -14,10 +15,10 @@ namespace CheeseCAD.App;
 /// </summary>
 public sealed class Ribbon : UserControl
 {
-    public static readonly IBrush Background1 = new SolidColorBrush(Color.FromRgb(44, 47, 52));
-    public static readonly IBrush ActiveTool = new SolidColorBrush(Color.FromRgb(46, 104, 170));
-    private static readonly IBrush TabActive = new SolidColorBrush(Color.FromRgb(90, 170, 255));
-    private static readonly IBrush GroupCaption = new SolidColorBrush(Color.FromRgb(150, 155, 165));
+    public static IBrush Background1 => AppTheme.Brush(ThemeKeys.Surface);
+    public static IBrush ActiveTool => AppTheme.Brush(ThemeKeys.AccentMedium);
+    private static IBrush TabActive => AppTheme.Brush(ThemeKeys.Accent);
+    private static IBrush GroupCaption => AppTheme.Brush(ThemeKeys.TextMuted);
 
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
     private readonly ContentControl _content = new();
@@ -37,7 +38,7 @@ public sealed class Ribbon : UserControl
         Content = new Border
         {
             Background = Background1,
-            BorderBrush = Brushes.Black,
+            BorderBrush = AppTheme.Brush(ThemeKeys.Border),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = new StackPanel { Children = { top, (_scroller = new ScrollViewer { Content = _content, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }) } },
         };
@@ -93,7 +94,7 @@ public sealed class Ribbon : UserControl
         {
             var on = tab == name;
             header.BorderBrush = on ? TabActive : Brushes.Transparent;
-            header.Foreground = on ? Brushes.White : GroupCaption;
+            header.Foreground = on ? AppTheme.Brush(ThemeKeys.Text) : GroupCaption;
             if (on)
             {
                 _content.Content = content;
@@ -121,7 +122,7 @@ public sealed class Ribbon : UserControl
 
     private static Border Framed(string caption, Control body) => new Border
     {
-        BorderBrush = new SolidColorBrush(Color.FromRgb(62, 66, 72)),
+        BorderBrush = AppTheme.Brush(ThemeKeys.Border),
         BorderThickness = new Thickness(0, 0, 1, 0),
         Padding = new Thickness(4, 2, 6, 1),
         Child = new DockPanel

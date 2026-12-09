@@ -6,6 +6,7 @@ using CheeseCAD.Model.References;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -19,11 +20,11 @@ public sealed record Gizmo(SceneBody Body, string Name, PlaneRef? Plane = null, 
 /// </summary>
 public static class Gizmos
 {
-    private static readonly Vector3 Red = new(0.85f, 0.3f, 0.3f);
-    private static readonly Vector3 Green = new(0.35f, 0.75f, 0.35f);
-    private static readonly Vector3 Blue = new(0.35f, 0.55f, 0.95f);
-    private static readonly Vector3 Amber = new(0.95f, 0.7f, 0.3f);
-    private static readonly Vector3 SketchColor = new(0.55f, 0.75f, 1f);
+    private static Vector3 Red => AppTheme.Rgb(AppTheme.AxisX);
+    private static Vector3 Green => AppTheme.Rgb(AppTheme.AxisY);
+    private static Vector3 Blue => AppTheme.Rgb(AppTheme.AxisZ);
+    private static Vector3 Amber => AppTheme.Rgb(AppTheme.Construction);
+    private static Vector3 SketchColor => AppTheme.Rgb(ThemeKeys.Accent);
 
     /// <summary>Half the side of the origin plane squares: 30% of the model size, at least 10 mm.</summary>
     public static float Size(ModelState? state)

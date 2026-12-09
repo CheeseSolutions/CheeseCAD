@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
+using CheeseSolutions.Theme;
 
 namespace CheeseCAD.App;
 
@@ -36,6 +38,7 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
         Width = 120;
         Height = 130;
         Cursor = new Cursor(StandardCursorType.Hand);
+        AppTheme.Follow(this);
     }
 
     public event Action<StandardView>? ViewRequested;
@@ -67,15 +70,18 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
                 Project(f.Normal - f.U + f.V),
             }));
 
+    private static readonly IBrush LabelBrush = new SolidColorBrush(Tokens.Light.Text.ToColor());
+
     public override void Render(DrawingContext context)
     {
-        var border = new Pen(new SolidColorBrush(Color.FromRgb(90, 95, 105)), 1);
+        var border = new Pen(AppTheme.Brush(ThemeKeys.TextFaint), 1);
         foreach (var (face, corners) in VisibleFaces())
         {
             var geometry = new PolylineGeometry(corners, isFilled: true);
+            // A lit grey block in every variant, so its label is the light palette's text.
             var shade = (byte)(150 + 70 * Facing(face.Normal));
             var fill = face.View == _hover
-                ? new SolidColorBrush(Color.FromRgb(110, 180, 240))
+                ? AppTheme.Brush(ThemeKeys.Accent)
                 : new SolidColorBrush(Color.FromRgb(shade, shade, (byte)Math.Min(255, shade + 8)));
             context.DrawGeometry(fill, border, geometry);
 
@@ -84,7 +90,7 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
             var ux = Project(face.Normal + face.U) - origin;
             var vy = Project(face.Normal + face.V) - origin;
             var text = new FormattedText(face.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                Typeface.Default, 10, Brushes.Black)
+                Typeface.Default, 10, LabelBrush)
             { TextAlignment = TextAlignment.Left };
             var unit = Scale;
             var m = new Matrix(ux.X / unit, ux.Y / unit, -vy.X / unit, -vy.Y / unit, origin.X, origin.Y);
@@ -96,20 +102,20 @@ public sealed class ViewCube : Control, Avalonia.Rendering.ICustomHitTest
 
         // Axis tripod in the corner.
         var axisOrigin = Project(new Vector3(-1.35f, -1.35f, -1.35f));
-        foreach (var (axis, color) in new[] { (Vector3.UnitX, Colors.IndianRed), (Vector3.UnitY, Colors.MediumSeaGreen), (Vector3.UnitZ, Colors.CornflowerBlue) })
+        foreach (var (axis, key) in new[] { (Vector3.UnitX, AppTheme.AxisX), (Vector3.UnitY, AppTheme.AxisY), (Vector3.UnitZ, AppTheme.AxisZ) })
         {
             var tip = Project(new Vector3(-1.35f) + axis * 0.9f);
-            context.DrawLine(new Pen(new SolidColorBrush(color), 2), axisOrigin, tip);
+            context.DrawLine(new Pen(AppTheme.Brush(key), 2), axisOrigin, tip);
         }
 
         // Home button.
         var home = HomeButton;
-        context.DrawRectangle(_hoverHome ? new SolidColorBrush(Color.FromRgb(110, 180, 240)) : new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)), null, home, 3, 3);
+        context.DrawRectangle(_hoverHome ? AppTheme.Brush(ThemeKeys.Accent) : AppTheme.Brush(ThemeKeys.Hover), null, home, 3, 3);
         var c = home.Center;
         var house = new PolylineGeometry(
             [new(c.X - 7, c.Y), new(c.X, c.Y - 7), new(c.X + 7, c.Y), new(c.X + 5, c.Y), new(c.X + 5, c.Y + 6), new(c.X - 5, c.Y + 6), new(c.X - 5, c.Y)],
             isFilled: true);
-        context.DrawGeometry(Brushes.WhiteSmoke, null, house);
+        context.DrawGeometry(_hoverHome ? AppTheme.Brush(ThemeKeys.AccentForeground) : AppTheme.Brush(ThemeKeys.Text), null, house);
     }
 
     private StandardView? FaceAt(Point point)

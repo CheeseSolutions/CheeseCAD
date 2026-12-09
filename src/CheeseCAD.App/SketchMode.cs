@@ -11,6 +11,7 @@ using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Model.Sketching.Editing;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -61,7 +62,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
         RibbonTab = BuildRibbon();
         Status = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(200, 30, 32, 36)),
+            Background = AppTheme.LiveBrush(ThemeKeys.Raised, 0.85),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(8, 4),
             Margin = new Thickness(8),
@@ -338,7 +339,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             Width = 150,
             FontSize = 13,
             PlaceholderText = label ?? "value or expression",
-            Background = new SolidColorBrush(Color.FromRgb(24, 26, 30)),
+            Background = AppTheme.Brush(ThemeKeys.Background),
         };
         ToolTip.SetTip(box, (label is null ? "" : label + "\n") + "Plain numbers are mm (angles: degrees). Enter applies · Esc closes · parameters work, e.g. wall * 2");
         Canvas.SetLeft(box, at.X - 75);
@@ -388,7 +389,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
 
     // ---------------------------------------------------------------- sizes while drawing
 
-    private static readonly IBrush LockedBorder = new SolidColorBrush(Color.FromRgb(255, 200, 60));
+    private static IBrush LockedBorder => AppTheme.Brush(AppTheme.Selection);
 
     /// <summary>
     /// Value boxes for the shape being drawn (Fusion-style): they follow the preview, show
@@ -430,7 +431,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
                     box.SelectAll();
                 }
             }
-            box.BorderBrush = input.Locked is null ? Brushes.Gray : LockedBorder;
+            box.BorderBrush = input.Locked is null ? AppTheme.Brush(ThemeKeys.BorderStrong) : LockedBorder;
             box.FontWeight = input.Locked is null ? FontWeight.Normal : FontWeight.SemiBold;
         }
         if (inputs.Count > 0 && Editor.ActiveInput != _shownActive && Editor.ActiveInput < _inputBoxes.Count)
@@ -457,7 +458,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             MinHeight = 24,
             FontSize = 12,
             Padding = new Thickness(5, 2),
-            Background = new SolidColorBrush(Color.FromArgb(235, 24, 26, 30)),
+            Background = AppTheme.Brush(ThemeKeys.Background),
             Text = input.Text,
         };
         ToolTip.SetTip(box, $"{input.Name}: type a value or expression (plain numbers are {(input.IsAngle ? "degrees" : "mm")}), "
@@ -575,8 +576,8 @@ public sealed class SketchMode : IViewportTool, IDisposable
         }
         _pickList = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(240, 30, 32, 36)),
-            BorderBrush = Brushes.Gray,
+            Background = AppTheme.Brush(ThemeKeys.Raised),
+            BorderBrush = AppTheme.Brush(ThemeKeys.BorderStrong),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(2),
@@ -814,7 +815,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             _ => Viewport.DrawCursor,
         };
         SyncInputs();
-        _status.Foreground = solution.Conflicting.Count > 0 ? Brushes.OrangeRed : Brushes.LightGray;
+        _status.Foreground = solution.Conflicting.Count > 0 ? AppTheme.Brush(ThemeKeys.Danger) : AppTheme.Brush(ThemeKeys.Text);
         _overlay.InvalidateVisual();
     }
 
@@ -850,17 +851,17 @@ public sealed class SketchMode : IViewportTool, IDisposable
 /// </summary>
 public sealed class SketchOverlay : Control
 {
-    private static readonly IBrush Free = new SolidColorBrush(Color.FromRgb(90, 170, 255));
-    private static readonly IBrush Fixed = new SolidColorBrush(Color.FromRgb(235, 235, 235));
-    private static readonly IBrush ConstructionBrush = new SolidColorBrush(Color.FromRgb(235, 150, 70));
-    private static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromRgb(255, 200, 60));
-    private static readonly IBrush HoverBrush = new SolidColorBrush(Color.FromRgb(255, 240, 170));
-    private static readonly IBrush PreviewBrush = new SolidColorBrush(Color.FromRgb(170, 190, 210));
-    private static readonly IBrush DimBrush = new SolidColorBrush(Color.FromArgb(150, 150, 170, 190));
-    private static readonly IBrush AnnotationBack = new SolidColorBrush(Color.FromArgb(215, 24, 26, 30));
-    private static readonly IBrush DimensionBrush = new SolidColorBrush(Color.FromRgb(210, 210, 210));
-    private static readonly IBrush XAxisBrush = new SolidColorBrush(Color.FromArgb(140, 220, 80, 80));
-    private static readonly IBrush YAxisBrush = new SolidColorBrush(Color.FromArgb(140, 90, 200, 90));
+    private static IBrush Free => AppTheme.Brush(ThemeKeys.Accent);
+    private static IBrush Fixed => AppTheme.Brush(ThemeKeys.Text);
+    private static IBrush ConstructionBrush => AppTheme.Brush(AppTheme.Construction);
+    private static IBrush SelectedBrush => AppTheme.Brush(AppTheme.Selection);
+    private static IBrush HoverBrush => AppTheme.Brush(AppTheme.PreSelection);
+    private static IBrush PreviewBrush => AppTheme.Brush(ThemeKeys.TextMuted);
+    private static IBrush DimBrush => AppTheme.Brush(ThemeKeys.TextFaint);
+    private static IBrush AnnotationBack => AppTheme.Brush(ThemeKeys.Background, 0.85);
+    private static IBrush DimensionBrush => AppTheme.Brush(ThemeKeys.Text);
+    private static IBrush XAxisBrush => AppTheme.Brush(AppTheme.AxisX, 0.55);
+    private static IBrush YAxisBrush => AppTheme.Brush(AppTheme.AxisY, 0.55);
 
     private readonly Viewport _viewport;
 
@@ -869,6 +870,7 @@ public sealed class SketchOverlay : Control
         _viewport = viewport;
         IsHitTestVisible = false;
         ClipToBounds = true;
+        AppTheme.Follow(this);
     }
 
     public IReadOnlyList<SketchDisplay> Inactive { get; set; } = [];
@@ -1002,7 +1004,7 @@ public sealed class SketchOverlay : Control
                     }
                     g.EndFigure(true);
                 }
-                var tint = Color.FromRgb(90, 150, 255);
+                var tint = AppTheme.Color(ThemeKeys.Accent);
                 context.DrawGeometry(new SolidColorBrush(tint, 0.12), new Pen(new SolidColorBrush(tint), 1, DashStyle.Dash), geometry);
             }
         }
@@ -1010,7 +1012,7 @@ public sealed class SketchOverlay : Control
         if (editor.SelectionBox is { } box && P(box.A) is { } a && P(box.B) is { } b)
         {
             var rect = new Rect(a, b).Normalize();
-            var tint = box.Crossing ? Color.FromRgb(90, 200, 120) : Color.FromRgb(90, 150, 255);
+            var tint = AppTheme.Color(box.Crossing ? ThemeKeys.Success : ThemeKeys.Accent);
             context.FillRectangle(new SolidColorBrush(tint, 0.12), rect);
             context.DrawRectangle(new Pen(new SolidColorBrush(tint), 1, box.Crossing ? DashStyle.Dash : null), rect);
         }

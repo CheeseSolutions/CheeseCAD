@@ -9,6 +9,7 @@ using Avalonia.Rendering;
 using Avalonia.Threading;
 using CheeseCAD.Kernel;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 using Silk.NET.OpenGL;
 
 namespace CheeseCAD.App;
@@ -66,10 +67,14 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
 
     private enum DragMode { None, Orbit, Pan }
 
+    // Body outlines stay near-black: they are drawn on the bodies' own grey, not on the background.
+    private static readonly System.Numerics.Vector3 EdgeColor = new(0.08f, 0.08f, 0.09f);
+
     public Viewport()
     {
         Focusable = true;
         ConfigureKeys();
+        AppTheme.Follow(this, RequestNextFrameRendering);
         // Developer aid for screenshots: CHEESECAD_VIEW="yawDegrees,pitchDegrees".
         if (Environment.GetEnvironmentVariable("CHEESECAD_VIEW") is { } view &&
             view.Split(',') is [var yaw, var pitch] &&
@@ -481,6 +486,8 @@ public sealed class Viewport : OpenGlControlBase, ICustomHitTest
             Dispatcher.UIThread.Post(() => Clicked?.Invoke(hit, click.Modifiers));
         }
 
+        _renderer.Colors = new SceneColors(
+            AppTheme.Rgb(ThemeKeys.Surface), EdgeColor, AppTheme.Rgb(AppTheme.PreSelection), AppTheme.Rgb(AppTheme.Selection), AppTheme.Rgb(ThemeKeys.BorderStrong));
         _renderer.Render(fb, width, height, Camera, _highlights);
     }
 
