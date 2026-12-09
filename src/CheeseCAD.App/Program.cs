@@ -20,7 +20,9 @@ internal static partial class Program
     {
         // Must run first: Velopack's install, update and uninstall hooks start the app with special arguments and exit
         // here. No apply on startup: updates are applied by the app itself (CheeseHub docs/standards/updater.md).
-        CheeseUpdates.RunStartupHooks();
+        // Called here, not through CheeseUpdates.RunStartupHooks (same settings): `vpk pack` checks that Main calls
+        // VelopackApp.Build().Run() and refuses a JIT build without it (AOT apps are not checked).
+        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         // The release packages start this executable (the AppImage, the Windows and macOS installs), so
         // `CheeseCAD.AppImage export part.cheesecad -o part.step` runs the command, not the app.
         if (args.Length > 0 && CliVerbs.Contains(args[0]))
