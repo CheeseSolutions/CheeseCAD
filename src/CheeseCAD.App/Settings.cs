@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CheeseCAD.Model;
+using CheeseSolutions.Avalonia;
 using CheeseSolutions.Platform;
 
 namespace CheeseCAD.App;
@@ -38,6 +39,9 @@ public sealed class Settings
 
     /// <summary>Follow the nightly builds (installed copies; from the next start). Null: as the install was packed.</summary>
     public bool? NightlyBuilds { get; set; }
+
+    /// <summary>The main window's last size, position and maximized state (CheeseSolutions.Avalonia); null: the default size, centred.</summary>
+    public WindowPlacement? Window { get; set; }
 
     /// <summary>Last export choices: format extension, quality name, one file per body.</summary>
     public string ExportFormat { get; set; } = ".3mf";

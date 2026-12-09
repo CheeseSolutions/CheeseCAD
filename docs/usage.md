@@ -117,7 +117,8 @@ only after you allow them (remembered per script in your settings; the CLI needs
 `--trust-scripts`). Code you write in the editor is trusted.
 
 Autosave writes a recovery copy every minute (Settings) to `recovery` in the data folder; after a crash the next
-start offers it. Settings live in `settings.json` in the config folder; Help ▸ Keyboard shortcuts (F1) lists the keys,
+start offers it. The window reopens with the size, position and maximized state it was closed with. Settings live in
+`settings.json` in the config folder; Help ▸ Keyboard shortcuts (F1) lists the keys,
 and `"shortcuts": { "Extrude": "Ctrl+E" }` in the settings file rebinds them. A log of each day is in `logs`.
 
 | | Config (settings) | Data (recovery, logs) |
@@ -132,10 +133,11 @@ and `"shortcuts": { "Extrude": "Ctrl+E" }` in the settings file rebinds them. A 
 
 ## Updates
 
-The AppImage and the Windows and macOS installs update themselves. At start (Settings ▸ Check for updates at start)
-and from Help ▸ Check for updates, CheeseCAD looks for a newer release on GitHub and downloads it; a bar under the
-ribbon then offers **Restart now** (it asks to save unsaved work first), **When I quit**, **What's new** (the
-release page) or **Skip** (not offered at start again). A nightly install updates to newer nightlies; a regular install
+The AppImage and the Windows and macOS installs update themselves. At start (Settings ▸ Check for updates at start),
+from Help ▸ Check for updates and from Settings ▸ **Check now**, CheeseCAD looks for a newer release on GitHub; a bar
+above the status bar then offers **When I quit** (download now, install when CheeseCAD quits), **Restart now** (it asks
+to save unsaved work first; Cancel keeps working), **Skip** (not offered at start again) or × (ask again next start).
+The first start of the new version shows **What's new**, its release notes. A nightly install updates to newer nightlies; a regular install
 never gets a nightly. Settings ▸ **Nightly builds** switches an installed copy either way from the next start; going
 back to regular releases waits for a release newer than the nightly. The `.deb`,
 `.rpm` and tar.gz are updated like any other package.
