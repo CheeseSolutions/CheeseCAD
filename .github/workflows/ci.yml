@@ -32,7 +32,7 @@ jobs:
           echo "::endgroup::"
         done <<'SUITES'
         CheeseCAD.Api.Tests 22
-        CheeseCAD.App.Tests 5
+        CheeseCAD.App.Tests 6
         CheeseCAD.Kernel.Tests 24
         CheeseCAD.Model.Tests 110
         CheeseCAD.Sketch.Tests 11
