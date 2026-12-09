@@ -19,7 +19,12 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Wayland" />
-    <PackageReference Include="Velopack" />
+    <!-- The suite's folders, settings file, log and updater (CheeseHub ADR 0016). -->
+    <PackageReference Include="CheeseSolutions.Platform" />
+    <PackageReference Include="CheeseSolutions.Updater.Velopack" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="CheeseSolutions.Updater" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CheeseCAD.Model/CheeseCAD.Model.csproj" />

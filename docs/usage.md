@@ -116,21 +116,28 @@ Scripts are C# and can do anything you can, so scripts in a design you open run
 only after you allow them (remembered per script in your settings; the CLI needs
 `--trust-scripts`). Code you write in the editor is trusted.
 
-Autosave writes a recovery copy every minute (Settings) to
-`~/.local/share/cheesecad/recovery`; after a crash the next start offers it.
-Settings live in `~/.config/cheesecad/settings.json`; Help ▸ Keyboard shortcuts
-(F1) lists the keys, and `"shortcuts": { "Extrude": "Ctrl+E" }` in the settings
-file rebinds them.
+Autosave writes a recovery copy every minute (Settings) to `recovery` in the data folder; after a crash the next
+start offers it. Settings live in `settings.json` in the config folder; Help ▸ Keyboard shortcuts (F1) lists the keys,
+and `"shortcuts": { "Extrude": "Ctrl+E" }` in the settings file rebinds them. A log of each day is in `logs`.
 
-On Windows, settings live in `%APPDATA%\CheeseCAD` and crash-recovery files in
-`%LOCALAPPDATA%\CheeseCAD\recovery`.
+| | Config (settings) | Data (recovery, logs) |
+|---|---|---|
+| Linux | `~/.config/CheeseHub/CheeseCAD` | `~/.local/share/CheeseHub/CheeseCAD` |
+| Windows | `%APPDATA%\CheeseHub\CheeseCAD` | `%LOCALAPPDATA%\CheeseHub\CheeseCAD` |
+| macOS | `~/Library/Application Support/CheeseHub/CheeseCAD` | `…/CheeseCAD/Data` (logs: `~/Library/Logs/CheeseHub/CheeseCAD`) |
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are followed. `CHEESECAD_HOME=<folder>` puts everything in
+`<folder>/config`, `<folder>/data` and `<folder>/cache` (for tests). CheeseCAD 0.1's settings
+(`~/.config/cheesecad`, `%APPDATA%\CheeseCAD`) and recovery files are moved there at the first start.
 
 ## Updates
 
 The AppImage and the Windows and macOS installs update themselves. At start (Settings ▸ Check for updates at start)
 and from Help ▸ Check for updates, CheeseCAD looks for a newer release on GitHub and downloads it; a bar under the
-ribbon then offers **Restart now** (it asks to save unsaved work first), **When I quit**, or **What's new** (the
-release page). A nightly install updates to newer nightlies; a regular install never gets a nightly. The `.deb`,
+ribbon then offers **Restart now** (it asks to save unsaved work first), **When I quit**, **What's new** (the
+release page) or **Skip** (not offered at start again). A nightly install updates to newer nightlies; a regular install
+never gets a nightly. Settings ▸ **Nightly builds** switches an installed copy either way from the next start; going
+back to regular releases waits for a release newer than the nightly. The `.deb`,
 `.rpm` and tar.gz are updated like any other package.
 
 To try an update before publishing it, point a copy at a folder of `dotnet cheese package` output:

@@ -68,7 +68,7 @@ public sealed class MainWindow : Window
     private TitleBar _titleBar = null!;
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
-    private readonly Updates _updates = new();
+    private readonly UpdateFlow _updates;
     private readonly Border _updateBar = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromRgb(45, 62, 84)), Padding = new Thickness(8, 4) };
     private string _glInfo = "";
     private string? _message;
@@ -108,6 +108,7 @@ public sealed class MainWindow : Window
 
     public MainWindow(string? path)
     {
+        _updates = AppUpdates.Create(_settings);
         Icon = new WindowIcon(AppIcon);
         Width = 1400;
         Height = 860;
@@ -139,10 +140,11 @@ public sealed class MainWindow : Window
             await WarnAboutMissingNativeLibraries();
             await AskToTrustScripts();
             await OfferRecovery();
-            if (_settings.CheckForUpdates)
+            if (_updates.TakeWhatsNew() is var (version, _))
             {
-                await CheckForUpdates(quiet: true);
+                ShowMessage($"CheeseCAD {version} is installed. Its release notes are on {AppUpdates.Options.ReleasePage(version)}");
             }
+            await CheckForUpdates(quiet: true);
         };
 
         if (path is not null)
@@ -583,16 +585,17 @@ public sealed class MainWindow : Window
     // ---------------------------------------------------------------- updates
 
     /// <summary>
-    /// Looks for a newer release and downloads it; then a bar under the ribbon offers to restart into it, or to install
-    /// it when CheeseCAD quits. <paramref name="quiet"/> (the check at start): no message when up to date or offline.
+    /// Looks for a newer release and downloads it (CheeseSolutions.Updater); then a bar under the ribbon offers to restart
+    /// into it, or to install it when CheeseCAD quits. <paramref name="quiet"/> (the check at start): follows the setting
+    /// and the skipped version, and says nothing when up to date or offline.
     /// </summary>
     private async Task CheckForUpdates(bool quiet)
     {
-        if (!_updates.CanUpdate)
+        if (!_updates.CanCheck)
         {
             if (!quiet)
             {
-                ShowMessage("This copy of CheeseCAD is updated by its package manager or by hand; the AppImage and the Windows and macOS installs update themselves.");
+                ShowMessage(_updates.Service.HowToUpdate);
             }
             return;
         }
@@ -602,15 +605,20 @@ public sealed class MainWindow : Window
             {
                 ShowMessage("Checking for updates…");
             }
-            var update = await _updates.DownloadNewerAsync();
-            if (update is not null)
+            var update = quiet ? await _updates.CheckOnStartAsync() : await _updates.CheckNowAsync();
+            if (update is null)
             {
-                ShowUpdate(update);
+                if (!quiet)
+                {
+                    ShowMessage("CheeseCAD is up to date.");
+                }
+                return;
             }
-            else if (!quiet)
+            if (_updates.Service.Mode == UpdateMode.InApp)
             {
-                ShowMessage("CheeseCAD is up to date.");
+                await _updates.DownloadAsync(update, _ => { });
             }
+            ShowUpdate(update);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException or UnauthorizedAccessException)
         {
@@ -621,37 +629,48 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void ShowUpdate(Velopack.UpdateInfo update)
+    private void ShowUpdate(AvailableUpdate update)
     {
-        var version = update.TargetFullRelease.Version.ToString();
+        var inApp = _updates.Service.Mode == UpdateMode.InApp;
         Button Action(string text) => new() { Content = text, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2) };
         var restart = Action("Restart now");
         var onQuit = Action("When I quit");
         var notes = Action("What's new");
+        var skip = Action("Skip");
         restart.Click += async (_, _) =>
         {
             if (await ConfirmDiscard())
             {
                 _closeConfirmed = true;
-                _updates.ApplyAndRestart(update);
+                _updates.Service.ApplyAndRestart(update);
             }
         };
         onQuit.Click += (_, _) =>
         {
-            _updates.ApplyOnExit(update);
+            _updates.Service.ApplyOnExit(update);
             _updateBar.IsVisible = false;
-            ShowMessage($"CheeseCAD {version} will be installed when you quit.");
+            ShowMessage($"CheeseCAD {update.Version} will be installed when you quit.");
         };
-        notes.Click += (_, _) => _ = Launcher.LaunchUriAsync(Updates.ReleasePage(update));
-        _updateBar.Child = new StackPanel
+        notes.Click += (_, _) => _ = Launcher.LaunchUriAsync(new Uri(update.ReleaseUrl ?? AppUpdates.Options.ReleasePage(update.Version)));
+        skip.Click += (_, _) =>
         {
-            Orientation = Orientation.Horizontal,
-            Children =
-            {
-                new TextBlock { Text = $"CheeseCAD {version} is ready to install.", VerticalAlignment = VerticalAlignment.Center },
-                restart, onQuit, notes,
-            },
+            _updates.Skip(update);
+            _updateBar.IsVisible = false;
         };
+        var bar = new StackPanel { Orientation = Orientation.Horizontal };
+        bar.Children.Add(new TextBlock
+        {
+            Text = inApp ? $"CheeseCAD {update.Version} is ready to install." : $"CheeseCAD {update.Version} is available.",
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (inApp)
+        {
+            bar.Children.Add(restart);
+            bar.Children.Add(onQuit);
+        }
+        bar.Children.Add(notes);
+        bar.Children.Add(skip);
+        _updateBar.Child = bar;
         _updateBar.IsVisible = true;
     }
 
@@ -801,7 +820,7 @@ public sealed class MainWindow : Window
 
     private async Task EditSettings()
     {
-        if (await Dialogs.EditSettings(this, _settings))
+        if (await Dialogs.EditSettings(this, _settings, canChooseNightlies: _updates.Service.Mode == UpdateMode.InApp))
         {
             RestartAutosave();
             _viewport.MiddleOrbits = _settings.Mouse != "fusion";

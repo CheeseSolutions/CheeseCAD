@@ -1,66 +1,69 @@
 namespace CheeseCAD.App;
 
 /// <summary>
-/// In-app updates through Velopack, from the GitHub releases (CheeseHub docs/standards/updater.md). Only a copy that
-/// Velopack installed updates itself (the AppImage, the Windows install, the macOS app); a .deb, .rpm, tar.gz or a
-/// development build is updated by its package manager or by hand. A nightly install (channel <c>&lt;rid&gt;-nightly</c>)
-/// also reads prereleases, so it moves to newer nightlies; a stable install never sees them. To be replaced by the
-/// suite's CheeseSolutions.Updater (CheeseHub P4).
+/// CheeseCAD's names for the suite updater (CheeseSolutions.Updater; CheeseHub docs/standards/updater.md). Only a copy
+/// that Velopack installed updates itself (the AppImage, the Windows install, the macOS app); a .deb, .rpm, tar.gz or a
+/// development build is updated by its package manager or by hand. <c>CHEESECAD_UPDATE_SOURCE</c> (a folder or URL
+/// with vpk's output) replaces GitHub, to try an update before publishing it.
 /// </summary>
-public sealed class Updates
+public static class AppUpdates
 {
-    public const string RepositoryUrl = "https://github.com/CheeseSolutions/CheeseCAD";
+    /// <summary>This build's version, without the commit the SDK appends.</summary>
+    public static string Version { get; } = typeof(AppUpdates).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion is { } v
+            ? v.Split('+')[0]
+            : "0.0.0";
 
-    // Null where VelopackApp.Run() did not start (tests, other hosts): nothing to update.
-    private readonly Velopack.UpdateManager? _manager;
-
-    public Updates()
+    public static UpdaterOptions Options { get; } = new(AppFolders.AppName, "CheeseSolutions/CheeseCAD", Version)
     {
-        if (!Velopack.Locators.VelopackLocator.IsCurrentSet)
-        {
-            return;
-        }
-        // CHEESECAD_UPDATE_SOURCE: a folder or URL with vpk's output, to try an update before publishing it.
-        var source = Environment.GetEnvironmentVariable("CHEESECAD_UPDATE_SOURCE");
-        _manager = string.IsNullOrEmpty(source)
-            ? new(new Velopack.Sources.GithubSource(RepositoryUrl, null, IsNightlyChannel(InstalledChannel)))
-            : new(source);
+        HowToUpdate = "This copy of CheeseCAD is updated by its package manager or by hand; the AppImage and the Windows and macOS installs update themselves.",
+    };
+
+    /// <summary>The updater for this copy: Velopack when it installed it, else nothing.</summary>
+    public static UpdateFlow Create(Settings settings)
+    {
+        // Hub 0.7.0-preview.2's Create throws where Program's startup hooks did not run (tests); fixed on hub main,
+        // drop this check with the 0.7.0 pin.
+        var service = Velopack.Locators.VelopackLocator.IsCurrentSet
+            ? CheeseUpdates.Create(Options, settings.NightlyBuilds)
+            : (IUpdateService)new NoUpdateService();
+        return new(service, new SettingsUpdateState(settings), Version);
+    }
+}
+
+/// <summary>The updater's state in <see cref="Settings"/>.</summary>
+public sealed class SettingsUpdateState(Settings settings) : IUpdateState
+{
+    public bool CheckForUpdates
+    {
+        get => settings.CheckForUpdates;
+        set => settings.CheckForUpdates = value;
     }
 
-    /// <summary>Whether this copy can update itself: Velopack installed it.</summary>
-    public bool CanUpdate => _manager?.IsInstalled == true;
-
-    /// <summary>The newest release when it is newer than this copy, downloaded and ready to apply; otherwise null.</summary>
-    public async Task<Velopack.UpdateInfo?> DownloadNewerAsync()
+    public string? SkippedVersion
     {
-        if (_manager is not { IsInstalled: true })
-        {
-            return null;
-        }
-        var update = await _manager.CheckForUpdatesAsync();
-        if (update is null)
-        {
-            return null;
-        }
-        await _manager.DownloadUpdatesAsync(update);
-        return update;
+        get => settings.SkippedVersion;
+        set => settings.SkippedVersion = value;
     }
 
-    /// <summary>Installs <paramref name="update"/> and starts the new version; this process exits.</summary>
-    public void ApplyAndRestart(Velopack.UpdateInfo update) => _manager?.ApplyUpdatesAndRestart(update.TargetFullRelease);
+    public string? PendingNotes
+    {
+        get => settings.PendingNotes;
+        set => settings.PendingNotes = value;
+    }
 
-    /// <summary>Installs <paramref name="update"/> once this process has exited, without starting it.</summary>
-    public void ApplyOnExit(Velopack.UpdateInfo update) =>
-        _manager?.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: false);
+    public string? PendingNotesVersion
+    {
+        get => settings.PendingNotesVersion;
+        set => settings.PendingNotesVersion = value;
+    }
 
-    /// <summary>The release page of <paramref name="update"/>.</summary>
-    public static Uri ReleasePage(Velopack.UpdateInfo update) => new($"{RepositoryUrl}/releases/tag/v{update.TargetFullRelease.Version}");
+    public bool? NightlyBuilds
+    {
+        get => settings.NightlyBuilds;
+        set => settings.NightlyBuilds = value;
+    }
 
-    /// <summary>Nightlies are packed on the channel <c>&lt;rid&gt;-nightly</c> and published as GitHub prereleases.</summary>
-    public static bool IsNightlyChannel(string? channel) =>
-        channel is not null && channel.EndsWith("-nightly", StringComparison.Ordinal);
-
-    /// <summary>The channel this copy was packed on; null when Velopack did not install it.</summary>
-    private static string? InstalledChannel =>
-        Velopack.Locators.VelopackLocator.IsCurrentSet ? Velopack.Locators.VelopackLocator.Current.Channel : null;
+    public void Save() => settings.Save();
 }

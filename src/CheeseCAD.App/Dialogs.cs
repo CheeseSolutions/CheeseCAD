@@ -225,12 +225,21 @@ public static class Dialogs
     }
 
     /// <summary>Edits settings; returns true when saved.</summary>
-    public static async Task<bool> EditSettings(Window owner, Settings settings)
+    public static async Task<bool> EditSettings(Window owner, Settings settings, bool canChooseNightlies = false)
     {
         var autosave = new NumericUpDown { Minimum = 0, Maximum = 3600, Increment = 30, Value = settings.AutosaveSeconds, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
         var grid = new CheckBox { Content = "Show the grid", IsChecked = settings.ShowGrid };
         var ortho = new CheckBox { Content = "Orthographic projection", IsChecked = settings.Orthographic };
         var updates = new CheckBox { Content = "Check for updates at start", IsChecked = settings.CheckForUpdates };
+        // Untouched, an install follows the builds it came from (a nightly stays on nightlies).
+        var followsNightlies = settings.NightlyBuilds ?? Versions.IsNightlyVersion(AppUpdates.Version);
+        var nightlies = new CheckBox
+        {
+            Content = "Nightly builds (from the next start)",
+            IsChecked = followsNightlies,
+            IsVisible = canChooseNightlies,
+        };
+        ToolTip.SetTip(nightlies, "Daily builds of what is new, before it is released. Going back waits for a release newer than the nightly.");
         var mouse = new ComboBox
         {
             ItemsSource = new[] { "Middle-drag orbits, right-drag pans", "Fusion 360: middle-drag pans, Shift+middle orbits" },
@@ -248,7 +257,7 @@ public static class Dialogs
                 Ui.Header("Autosave unsaved work every (seconds, 0 = off)"), autosave,
                 Ui.Header("Mouse"), mouse,
                 Ui.Header("Viewport at start"), grid, ortho,
-                Ui.Header("Updates"), updates,
+                Ui.Header("Updates"), updates, nightlies,
                 new TextBlock { Text = $"Settings file: {Settings.FilePath}", TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = Ui.HeaderBrush },
                 Buttons(save, cancel),
             },
@@ -261,6 +270,10 @@ public static class Dialogs
             settings.ShowGrid = grid.IsChecked == true;
             settings.Orthographic = ortho.IsChecked == true;
             settings.CheckForUpdates = updates.IsChecked == true;
+            if (nightlies.IsChecked == true != followsNightlies)
+            {
+                settings.NightlyBuilds = nightlies.IsChecked == true;
+            }
             settings.Mouse = mouse.SelectedIndex == 1 ? "fusion" : "orbit-middle";
             settings.Save();
             saved = true;
