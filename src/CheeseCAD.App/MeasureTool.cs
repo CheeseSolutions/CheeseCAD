@@ -6,6 +6,7 @@ using Avalonia.Media;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -42,8 +43,8 @@ public sealed class MeasureTool : IPanelTool
         viewport.CameraChanged += _overlay.InvalidateVisual;
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(235, 36, 38, 42)),
-            BorderBrush = Brushes.Black,
+            Background = AppTheme.Brush(ThemeKeys.Raised),
+            BorderBrush = AppTheme.Brush(ThemeKeys.Border),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Width = 300,
@@ -171,18 +172,19 @@ public sealed class MeasureTool : IPanelTool
 /// <summary>Draws measurement lines and labels over the view (projected each frame the camera moves).</summary>
 public sealed class MeasureOverlay : Control
 {
-    private static readonly IBrush Main = new SolidColorBrush(Color.FromRgb(255, 200, 60));
-    private static readonly IBrush X = new SolidColorBrush(Color.FromRgb(235, 90, 90));
-    private static readonly IBrush Y = new SolidColorBrush(Color.FromRgb(100, 210, 100));
-    private static readonly IBrush Z = new SolidColorBrush(Color.FromRgb(100, 150, 255));
-    private static readonly IBrush Guide = new SolidColorBrush(Color.FromArgb(170, 200, 200, 200));
-    private static readonly IBrush LabelBack = new SolidColorBrush(Color.FromArgb(225, 24, 26, 30));
+    private static IBrush Main => AppTheme.Brush(AppTheme.Selection);
+    private static IBrush X => AppTheme.Brush(AppTheme.AxisX);
+    private static IBrush Y => AppTheme.Brush(AppTheme.AxisY);
+    private static IBrush Z => AppTheme.Brush(AppTheme.AxisZ);
+    private static IBrush Guide => AppTheme.Brush(ThemeKeys.TextMuted);
+    private static IBrush LabelBack => AppTheme.Brush(ThemeKeys.Background, 0.88);
     private readonly Viewport _viewport;
 
     public MeasureOverlay(Viewport viewport)
     {
         _viewport = viewport;
         IsHitTestVisible = false;
+        AppTheme.Follow(this);
     }
 
     public IReadOnlyList<MeasureGraphic> Graphics { get; set; } = [];

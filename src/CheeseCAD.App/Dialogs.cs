@@ -6,6 +6,7 @@ using Avalonia.Platform.Storage;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
 using CheeseCAD.Model.Regeneration;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -246,6 +247,14 @@ public static class Dialogs
             SelectedIndex = settings.Mouse == "fusion" ? 1 : 0,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
+        // The theme switches while choosing (a preview); Cancel goes back to the saved one.
+        var theme = new ComboBox
+        {
+            ItemsSource = CheeseTheme.Choices,
+            SelectedItem = CheeseTheme.Choices.Contains(settings.Theme) ? settings.Theme : CheeseTheme.System,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        theme.SelectionChanged += (_, _) => AppTheme.Current.Preview(theme.SelectedItem as string);
         var save = Button("Save", primary: true);
         var cancel = Button("Cancel");
         var saved = false;
@@ -254,6 +263,7 @@ public static class Dialogs
             Spacing = 6,
             Children =
             {
+                Ui.Header("Theme"), theme,
                 Ui.Header("Autosave unsaved work every (seconds, 0 = off)"), autosave,
                 Ui.Header("Mouse"), mouse,
                 Ui.Header("Viewport at start"), grid, ortho,
@@ -275,11 +285,17 @@ public static class Dialogs
                 settings.NightlyBuilds = nightlies.IsChecked == true;
             }
             settings.Mouse = mouse.SelectedIndex == 1 ? "fusion" : "orbit-middle";
+            settings.Theme = theme.SelectedItem as string ?? CheeseTheme.System;
+            AppTheme.Current.Select(settings.Theme);
             settings.Save();
             saved = true;
             window.Close();
         };
         await window.ShowDialog(owner);
+        if (!saved)
+        {
+            AppTheme.Current.Preview(null);
+        }
         return saved;
     }
 }

@@ -13,15 +13,16 @@ using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Regeneration;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
 internal static class Ui
 {
-    public static readonly IBrush PanelBackground = new SolidColorBrush(Color.FromRgb(36, 38, 42));
-    public static readonly IBrush HeaderBrush = new SolidColorBrush(Color.FromRgb(160, 165, 175));
-    public static readonly IBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(230, 90, 80));
-    public static readonly IBrush WarningBrush = new SolidColorBrush(Color.FromRgb(230, 180, 60));
+    public static IBrush PanelBackground => AppTheme.Brush(ThemeKeys.Surface);
+    public static IBrush HeaderBrush => AppTheme.Brush(ThemeKeys.TextMuted);
+    public static IBrush ErrorBrush => AppTheme.Brush(ThemeKeys.Danger);
+    public static IBrush WarningBrush => AppTheme.Brush(ThemeKeys.Warning);
 
     public static TextBlock Header(string text) => new()
     {
@@ -273,7 +274,7 @@ public sealed class BrowserPanel : UserControl
         };
     }
 
-    private static TextBlock Muted(string text) => new() { Text = text, Margin = new Thickness(12, 2), Foreground = Brushes.Gray };
+    private static TextBlock Muted(string text) => new() { Text = text, Margin = new Thickness(12, 2), Foreground = AppTheme.Brush(ThemeKeys.TextMuted) };
 }
 
 /// <summary>Editable parameter table: name, expression, value.</summary>
@@ -371,7 +372,7 @@ public sealed class ParametersPanel : UserControl
         var result = new TextBlock
         {
             Text = value == expression ? "" : value,
-            Foreground = Brushes.Gray,
+            Foreground = AppTheme.Brush(ThemeKeys.TextMuted),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
             FontSize = 12,
@@ -579,7 +580,7 @@ public sealed class PropertiesPanel : UserControl
 public sealed class TimelineStrip : UserControl
 {
     private const double DragThreshold = 6;
-    private static readonly IBrush MarkerBrush = new SolidColorBrush(Color.FromRgb(240, 170, 40));
+    private static IBrush MarkerBrush => AppTheme.Brush(ThemeKeys.Accent);
     private readonly StackPanel _items = new() { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(6, 4) };
     private readonly List<(Feature Feature, Control Item)> _features = [];
     private Border _marker = new();
@@ -665,9 +666,9 @@ public sealed class TimelineStrip : UserControl
             var item = new Border
             {
                 Child = content,
-                BorderBrush = problem ? problemBrush : new SolidColorBrush(Color.FromRgb(70, 74, 82)),
+                BorderBrush = problem ? problemBrush : AppTheme.Brush(ThemeKeys.BorderStrong),
                 BorderThickness = new Thickness(problem ? 2 : 1),
-                Background = new SolidColorBrush(Color.FromRgb(52, 55, 61)),
+                Background = AppTheme.Brush(ThemeKeys.Raised),
                 CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(6, 2),
                 MinWidth = 58,

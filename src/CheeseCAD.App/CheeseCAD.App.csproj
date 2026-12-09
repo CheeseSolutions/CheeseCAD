@@ -20,6 +20,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Wayland" />
     <!-- The suite's folders, settings file, log and updater (CheeseHub ADR 0016). -->
+    <PackageReference Include="CheeseSolutions.Avalonia" />
     <PackageReference Include="CheeseSolutions.Platform" />
     <PackageReference Include="CheeseSolutions.Updater.Velopack" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -81,13 +82,13 @@ public static class Icons
         ["fix"] = [('s', "M6,11 H18 V21 H6 Z"), ('a', "M8.5,11 V8 A3.5,3.5 0 0,1 15.5,8 V11"), ('a', "M12,14.5 V17.5")],
     };
 
-    private static readonly IBrush Outline = new SolidColorBrush(Color.FromRgb(210, 214, 222));
-    private static readonly IBrush Accent = new SolidColorBrush(Color.FromRgb(90, 170, 255));
-    private static readonly IBrush AccentFill = new SolidColorBrush(Color.FromArgb(150, 90, 170, 255));
-    private static readonly IBrush BodyFill = new SolidColorBrush(Color.FromRgb(120, 128, 142));
-    private static readonly IBrush Red = new SolidColorBrush(Color.FromRgb(235, 95, 85));
-    private static readonly IBrush Green = new SolidColorBrush(Color.FromRgb(95, 200, 120));
-    private static readonly IBrush Orange = new SolidColorBrush(Color.FromRgb(235, 150, 70));
+    private static IBrush Outline => AppTheme.Brush(ThemeKeys.Text);
+    private static IBrush Accent => AppTheme.Brush(ThemeKeys.Accent);
+    private static IBrush AccentFill => AppTheme.Brush(ThemeKeys.Accent, 0.6);
+    private static IBrush BodyFill => AppTheme.Brush(ThemeKeys.TextFaint);
+    private static IBrush Red => AppTheme.Brush(ThemeKeys.Danger);
+    private static IBrush Green => AppTheme.Brush(ThemeKeys.Success);
+    private static IBrush Orange => AppTheme.Brush(AppTheme.Construction);
     private static readonly Dictionary<string, (char Role, Geometry Geometry)[]> Parsed = new(StringComparer.Ordinal);
 
     public static bool Has(string name) => Definitions.ContainsKey(name);
@@ -107,8 +108,16 @@ public static class Icons
         return layers;
     }
 
-    private sealed class IconView(string name) : Control
+    private sealed class IconView : Control
     {
+        private readonly string _name;
+
+        public IconView(string name)
+        {
+            _name = name;
+            AppTheme.Follow(this);
+        }
+
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
         {
             base.OnPropertyChanged(change);
@@ -125,7 +134,7 @@ public static class Icons
             var dim = IsEffectivelyEnabled ? 1.0 : 0.35;
             using var opacity = context.PushOpacity(dim);
             using var transform = context.PushTransform(Matrix.CreateScale(scale, scale));
-            foreach (var (role, geometry) in Layers(name))
+            foreach (var (role, geometry) in Layers(_name))
             {
                 var (fill, pen) = role switch
                 {

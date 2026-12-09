@@ -6,6 +6,7 @@ using Avalonia.Media;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model.References;
 using CheeseCAD.Rendering;
+using CheeseSolutions.Avalonia;
 
 namespace CheeseCAD.App;
 
@@ -34,8 +35,8 @@ public sealed class PlanePickTool : IPanelTool
         viewport.ToolCursor = Viewport.PickCursor;
         Panel = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(235, 36, 38, 42)),
-            BorderBrush = Brushes.Black,
+            Background = AppTheme.Brush(ThemeKeys.Raised),
+            BorderBrush = AppTheme.Brush(ThemeKeys.Border),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Width = 300,

@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace CheeseCAD.App;
@@ -14,7 +13,8 @@ public sealed class App : Application
         {
             Source = new Uri("avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml"),
         });
-        RequestedThemeVariant = ThemeVariant.Dark;
+        // The suite theme (CheeseSolutions.Avalonia): the saved choice, System by default.
+        AppTheme.Start(this, Settings.Load().Theme);
     }
 
     public override void OnFrameworkInitializationCompleted()
