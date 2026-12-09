@@ -21,15 +21,8 @@ public static class AppUpdates
     };
 
     /// <summary>The updater for this copy: Velopack when it installed it, else nothing.</summary>
-    public static UpdateFlow Create(Settings settings)
-    {
-        // Hub 0.7.0-preview.2's Create throws where Program's startup hooks did not run (tests); fixed on hub main,
-        // drop this check with the 0.7.0 pin.
-        var service = Velopack.Locators.VelopackLocator.IsCurrentSet
-            ? CheeseUpdates.Create(Options, settings.NightlyBuilds)
-            : (IUpdateService)new NoUpdateService();
-        return new(service, new SettingsUpdateState(settings), Version);
-    }
+    public static UpdateFlow Create(Settings settings) =>
+        new(CheeseUpdates.Create(Options, settings.NightlyBuilds), new SettingsUpdateState(settings), Version);
 }
 
 /// <summary>The updater's state in <see cref="Settings"/>.</summary>
