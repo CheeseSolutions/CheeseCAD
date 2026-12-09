@@ -66,7 +66,7 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
   `native.yml`, which rebuilds vcpkg's cache for all six RIDs (OCCT cold: over an hour); CI and releases restore it.
 - **Updates:** CheeseHub's `CheeseSolutions.Updater` (`Updates.cs`: names, and the state in `Settings`) and the bar in
   `MainWindow` (`CheckForUpdates`). Only Velopack installs update; apply-on-startup stays off
-  (`CheeseUpdates.RunStartupHooks` in `Program.cs`). `CHEESECAD_UPDATE_SOURCE=<folder>` tries a locally packaged update.
+  (`Program.cs` calls `VelopackApp.Build().SetAutoApplyOnStartup(false).Run()` itself: `vpk pack` checks for it in `Main`). `CHEESECAD_UPDATE_SOURCE=<folder>` tries a locally packaged update.
 - **Folders and log:** `AppFolders` (CheeseSolutions.Platform `AppPaths`): settings in the config folder, recovery and
   the daily log (`AppLog`) in the data folder. `CHEESECAD_HOME=<folder>` isolates a run; never point tests at the real
   folders.
