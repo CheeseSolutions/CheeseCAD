@@ -149,7 +149,15 @@ public sealed class MainWindow : Window
             await AskToTrustScripts();
             await OfferRecovery();
             _updates.ShowWhatsNewIfUpdated();
-            await _updates.CheckOnStartAsync();
+            try
+            {
+                await _updates.CheckOnStartAsync();
+            }
+            catch (Exception e)
+            {
+                // The start-up check stays quiet: an unexpected updater error must not take the window down.
+                Program.UpdateCheckFailed(Program.Logs.CreateLogger("Updates"), e);
+            }
         };
 
         if (path is not null)
