@@ -1,8 +1,10 @@
 using Avalonia;
+using CheeseSolutions.Platform;
+using Microsoft.Extensions.Logging;
 
 namespace CheeseCAD.App;
 
-internal static class Program
+internal static partial class Program
 {
     /// <summary>
     /// The app id: also the X11 WM_CLASS and the Wayland app_id, so desktops match windows to
@@ -18,15 +20,40 @@ internal static class Program
     {
         // Must run first: Velopack's install, update and uninstall hooks start the app with special arguments and exit
         // here. No apply on startup: updates are applied by the app itself (CheeseHub docs/standards/updater.md).
-        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+        CheeseUpdates.RunStartupHooks();
         // The release packages start this executable (the AppImage, the Windows and macOS installs), so
         // `CheeseCAD.AppImage export part.cheesecad -o part.step` runs the command, not the app.
         if (args.Length > 0 && CliVerbs.Contains(args[0]))
         {
             return RunCli(args);
         }
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        var moved = AppFolders.MoveEarlierFolders();
+        using var logs = AppLog.Create(AppFolders.AppName, AppFolders.Paths.Logs);
+        Logs = logs;
+        var log = logs.CreateLogger("Session");
+        var version = AppUpdates.Version;
+        var os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+        Started(log, version, os, AppFolders.Paths.Data);
+        foreach (var note in moved)
+        {
+            Moved(log, note);
+        }
+        var exit = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        Closed(log);
+        return exit;
     }
+
+    /// <summary>The app's log (CheeseSolutions.Platform <c>AppLog</c>: daily files in the data folder's <c>logs</c>).</summary>
+    public static ILoggerFactory Logs { get; private set; } = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "CheeseCAD {Version} started on {Os}, data {Data}")]
+    private static partial void Started(ILogger log, string version, string os, string data);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Note}")]
+    private static partial void Moved(ILogger log, string note);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Closed")]
+    private static partial void Closed(ILogger log);
 
     /// <summary>Runs <c>cheesecad</c> from this folder with <paramref name="args"/> and returns its exit code.</summary>
     private static int RunCli(string[] args)

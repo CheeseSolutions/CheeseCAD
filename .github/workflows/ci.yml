@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.6.0-preview.2
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.7.0-preview.2
     with:
       timeout-minutes: 60
       # xUnit v3 on Microsoft.Testing.Platform, one suite at a time: dotnet test ignores --minimum-expected-tests for
@@ -32,7 +32,7 @@ jobs:
           echo "::endgroup::"
         done <<'SUITES'
         CheeseCAD.Api.Tests 22
-        CheeseCAD.App.Tests 2
+        CheeseCAD.App.Tests 6
         CheeseCAD.Kernel.Tests 24
         CheeseCAD.Model.Tests 110
         CheeseCAD.Sketch.Tests 11

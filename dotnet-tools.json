@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "cheesesolutions.build": {
-      "version": "0.6.0-preview.2",
+      "version": "0.7.0-preview.2",
       "commands": [
         "cheese"
       ],
