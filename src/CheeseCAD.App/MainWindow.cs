@@ -18,6 +18,7 @@ using CheeseCAD.Model.References;
 using CheeseCAD.Model.Sketching;
 using CheeseCAD.Rendering;
 using CheeseSolutions.Avalonia;
+using CheeseSolutions.Avalonia.Updates;
 
 namespace CheeseCAD.App;
 
@@ -62,8 +63,8 @@ public sealed class MainWindow : Window
     private TitleBar _titleBar = null!;
     private DesignSession _session;
     private FileSystemWatcher? _watcher;
-    private readonly UpdateFlow _updates;
-    private readonly Border _updateBar = new() { IsVisible = false, Background = AppTheme.Brush(ThemeKeys.AccentSoft), Padding = new Thickness(8, 4) };
+    private readonly UpdateBannerViewModel _updates;
+    private Window? _whatsNew;
     private string _glInfo = "";
     private string? _message;
     private bool _fitOnNextBuild = true;
@@ -102,14 +103,27 @@ public sealed class MainWindow : Window
 
     public MainWindow(string? path)
     {
-        _updates = AppUpdates.Create(_settings);
+        _updates = AppUpdates.CreateBanner(_settings, new AppUpdateHost(ConfirmDiscard, PrepareRestart, ShowMessage,
+            url => Launcher.LaunchUriAsync(new Uri(url))));
+        _updates.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UpdateBannerViewModel.WhatsNewOpen))
+            {
+                ShowWhatsNew();
+            }
+        };
         Icon = new WindowIcon(AppIcon);
         Width = 1400;
         Height = 860;
-        // Frameless look: our own title bar (menu, document name) replaces the system one;
-        // the platform still draws the caption buttons, resize borders and snap behaviour.
-        ExtendClientAreaToDecorationsHint = true;
-        ExtendClientAreaTitleBarHeightHint = TitleBar.BarHeight;
+        // The window reopens where it was left (CheeseSolutions.Avalonia).
+        WindowPlacement.Track(this, _settings.Window, placement =>
+        {
+            _settings.Window = placement;
+            _settings.Save();
+        });
+        // Frameless look: our own title bar (TitleBar: menu, document name, caption buttons) replaces the system one;
+        // the native border, shadow and snapping stay (CheeseSolutions.Avalonia CheeseWindowChrome).
+        CheeseWindowChrome.MakeBorderless(this);
         _sketchOverlay = new SketchOverlay(_viewport);
         _handles = new HandleOverlay(_viewport);
         _viewCube = new ViewCube(_viewport.Camera)
@@ -134,11 +148,16 @@ public sealed class MainWindow : Window
             await WarnAboutMissingNativeLibraries();
             await AskToTrustScripts();
             await OfferRecovery();
-            if (_updates.TakeWhatsNew() is var (version, _))
+            _updates.ShowWhatsNewIfUpdated();
+            try
             {
-                ShowMessage($"CheeseCAD {version} is installed. Its release notes are on {AppUpdates.Options.ReleasePage(version)}");
+                await _updates.CheckOnStartAsync();
             }
-            await CheckForUpdates(quiet: true);
+            catch (Exception e)
+            {
+                // The start-up check stays quiet: an unexpected updater error must not take the window down.
+                Program.UpdateCheckFailed(Program.Logs.CreateLogger("Updates"), e);
+            }
         };
 
         if (path is not null)
@@ -154,7 +173,7 @@ public sealed class MainWindow : Window
 
     // ---------------------------------------------------------------- layout
 
-    private DockPanel BuildLayout()
+    private Border BuildLayout()
     {
         var right = new ScrollViewer
         {
@@ -181,12 +200,20 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(_titleBar, Dock.Top);
         _ribbon = BuildRibbon();
         DockPanel.SetDock(_ribbon, Dock.Top);
-        DockPanel.SetDock(_updateBar, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
+        // The update banner (CheeseSolutions.Avalonia) sits above the status bar while an update is offered.
+        var updateBanner = new UpdateBanner { DataContext = _updates };
+        DockPanel.SetDock(updateBanner, Dock.Bottom);
         var timeline = new Border { Child = _timeline, BorderBrush = AppTheme.Brush(ThemeKeys.Border), BorderThickness = new Thickness(0, 1, 0, 0), Height = 62 };
         DockPanel.SetDock(timeline, Dock.Bottom);
-        root.Children.AddRange([_titleBar, _ribbon, _updateBar, statusBar, timeline, middle]);
-        return root;
+        root.Children.AddRange([_titleBar, _ribbon, statusBar, updateBanner, timeline, middle]);
+
+        // Resize grips over the edges, and on Linux a 1 px outline where the window manager draws no border.
+        var grips = new Panel { Children = { root } };
+        CheeseWindowChrome.ResizeGrips(this, grips);
+        var frame = new Border { Child = grips };
+        CheeseWindowChrome.Outline(this, frame);
+        return frame;
     }
 
     private Menu BuildMenu()
@@ -360,7 +387,7 @@ public sealed class MainWindow : Window
             Items =
             {
                 Item("_Keyboard shortcuts", () => _ = Dialogs.Shortcuts(this, _shortcuts), "F1"),
-                Item("Check for _updates", () => _ = CheckForUpdates(quiet: false)),
+                Item("Check for _updates", () => _ = CheckForUpdatesNow()),
             },
         };
         return new Menu { Items = { file, edit, view, sketch, solid, inspect, select, help } };
@@ -579,93 +606,55 @@ public sealed class MainWindow : Window
     // ---------------------------------------------------------------- updates
 
     /// <summary>
-    /// Looks for a newer release and downloads it (CheeseSolutions.Updater); then a bar under the ribbon offers to restart
-    /// into it, or to install it when CheeseCAD quits. <paramref name="quiet"/> (the check at start): follows the setting
-    /// and the skipped version, and says nothing when up to date or offline.
+    /// Help ▸ Check for updates: an update found is offered in the banner (CheeseSolutions.Avalonia
+    /// <see cref="UpdateBannerViewModel"/>); the result goes to the status bar.
     /// </summary>
-    private async Task CheckForUpdates(bool quiet)
+    private async Task CheckForUpdatesNow()
     {
         if (!_updates.CanCheck)
         {
-            if (!quiet)
-            {
-                ShowMessage(_updates.Service.HowToUpdate);
-            }
+            ShowMessage(_updates.ModeText);
             return;
         }
-        try
+        ShowMessage("Checking for updates…");
+        await _updates.CheckNowCommand.ExecuteAsync();
+        ShowMessage(_updates.LastCheck);
+    }
+
+    /// <summary>"Restart now" goes ahead (the document is saved or discarded): no second question on close, no recovery file.</summary>
+    private void PrepareRestart(bool restarting)
+    {
+        _closeConfirmed = restarting;
+        if (restarting)
         {
-            if (!quiet)
-            {
-                ShowMessage("Checking for updates…");
-            }
-            var update = quiet ? await _updates.CheckOnStartAsync() : await _updates.CheckNowAsync();
-            if (update is null)
-            {
-                if (!quiet)
-                {
-                    ShowMessage("CheeseCAD is up to date.");
-                }
-                return;
-            }
-            if (_updates.Service.Mode == UpdateMode.InApp)
-            {
-                await _updates.DownloadAsync(update, _ => { });
-            }
-            ShowUpdate(update);
+            _autosave.Stop();
+            DropRecovery();
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException or UnauthorizedAccessException)
+        else
         {
-            if (!quiet)
-            {
-                ShowMessage($"Could not check for updates: {e.Message}");
-            }
+            RestartAutosave();
         }
     }
 
-    private void ShowUpdate(AvailableUpdate update)
+    /// <summary>What's new after an update, in a dialog; it closes with "Got it".</summary>
+    private void ShowWhatsNew()
     {
-        var inApp = _updates.Service.Mode == UpdateMode.InApp;
-        Button Action(string text) => new() { Content = text, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2) };
-        var restart = Action("Restart now");
-        var onQuit = Action("When I quit");
-        var notes = Action("What's new");
-        var skip = Action("Skip");
-        restart.Click += async (_, _) =>
+        if (!_updates.WhatsNewOpen)
         {
-            if (await ConfirmDiscard())
-            {
-                _closeConfirmed = true;
-                _updates.Service.ApplyAndRestart(update);
-            }
-        };
-        onQuit.Click += (_, _) =>
-        {
-            _updates.Service.ApplyOnExit(update);
-            _updateBar.IsVisible = false;
-            ShowMessage($"CheeseCAD {update.Version} will be installed when you quit.");
-        };
-        notes.Click += (_, _) => _ = Launcher.LaunchUriAsync(new Uri(update.ReleaseUrl ?? AppUpdates.Options.ReleasePage(update.Version)));
-        skip.Click += (_, _) =>
-        {
-            _updates.Skip(update);
-            _updateBar.IsVisible = false;
-        };
-        var bar = new StackPanel { Orientation = Orientation.Horizontal };
-        bar.Children.Add(new TextBlock
-        {
-            Text = inApp ? $"CheeseCAD {update.Version} is ready to install." : $"CheeseCAD {update.Version} is available.",
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        if (inApp)
-        {
-            bar.Children.Add(restart);
-            bar.Children.Add(onQuit);
+            _whatsNew?.Close();
+            return;
         }
-        bar.Children.Add(notes);
-        bar.Children.Add(skip);
-        _updateBar.Child = bar;
-        _updateBar.IsVisible = true;
+        if (_whatsNew is not null)
+        {
+            return;
+        }
+        _whatsNew = Dialogs.WhatsNew(_updates);
+        _whatsNew.Closed += (_, _) =>
+        {
+            _whatsNew = null;
+            _updates.WhatsNewOpen = false;
+        };
+        _whatsNew.Show(this);
     }
 
     /// <summary>Asks before unsaved changes are lost; false means "don't".</summary>
@@ -814,7 +803,7 @@ public sealed class MainWindow : Window
 
     private async Task EditSettings()
     {
-        if (await Dialogs.EditSettings(this, _settings, canChooseNightlies: _updates.Service.Mode == UpdateMode.InApp))
+        if (await Dialogs.EditSettings(this, _settings, _updates))
         {
             RestartAutosave();
             _viewport.MiddleOrbits = _settings.Mouse != "fusion";

@@ -64,8 +64,9 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
   `THIRD-PARTY-NOTICES.md`. OCCT (LGPL) is always a shared library next to the shims, never linked statically.
 - **Native builds in CI:** vcpkg on every OS (`native/vcpkg.json`, `native/triplets`). A change in `native/` runs
   `native.yml`, which rebuilds vcpkg's cache for all six RIDs (OCCT cold: over an hour); CI and releases restore it.
-- **Updates:** CheeseHub's `CheeseSolutions.Updater` (`Updates.cs`: names, and the state in `Settings`) and the bar in
-  `MainWindow` (`CheckForUpdates`). Only Velopack installs update; apply-on-startup stays off
+- **Updates:** CheeseHub's `CheeseSolutions.Updater` (`Updates.cs`: names, the state in `Settings`, and `AppUpdateHost`,
+  which asks to save before "Restart now"); the banner, What's new and the settings view model are CheeseSolutions.Avalonia's
+  (`UpdateBannerViewModel`, `UpdateBanner`, `WhatsNewView`; CheeseHub ADR 0018). Only Velopack installs update; apply-on-startup stays off
   (`Program.cs` calls `VelopackApp.Build().SetAutoApplyOnStartup(false).Run()` itself: `vpk pack` checks for it in `Main`). `CHEESECAD_UPDATE_SOURCE=<folder>` tries a locally packaged update.
 - **Folders and log:** `AppFolders` (CheeseSolutions.Platform `AppPaths`): settings in the config folder, recovery and
   the daily log (`AppLog`) in the data folder. `CHEESECAD_HOME=<folder>` isolates a run; never point tests at the real

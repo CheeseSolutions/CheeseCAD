@@ -1,3 +1,5 @@
+using CheeseSolutions.Avalonia.Updates;
+
 namespace CheeseCAD.App;
 
 /// <summary>
@@ -23,6 +25,38 @@ public static class AppUpdates
     /// <summary>The updater for this copy: Velopack when it installed it, else nothing.</summary>
     public static UpdateFlow Create(Settings settings) =>
         new(CheeseUpdates.Create(Options, settings.NightlyBuilds), new SettingsUpdateState(settings), Version);
+
+    /// <summary>
+    /// The update banner, What's new and the Updates settings (CheeseSolutions.Avalonia <see cref="UpdateBannerViewModel"/>,
+    /// CheeseHub ADR 0018) on <paramref name="settings"/>; <paramref name="service"/> replaces this copy's updater in tests.
+    /// </summary>
+    public static UpdateBannerViewModel CreateBanner(Settings settings, IUpdateHost host, IUpdateService? service = null) =>
+        new(Options, service is null ? Create(settings) : new UpdateFlow(service, new SettingsUpdateState(settings), Version), host);
+}
+
+/// <summary>
+/// What the update banner needs from the main window. Before "Restart now" installs, unsaved changes are offered for
+/// saving (<paramref name="confirmDiscard"/>: the window's Save / Don't save / Cancel); Cancel keeps CheeseCAD running and
+/// the update stays downloaded for "When I quit". <paramref name="restarting"/> is told when the restart goes ahead (true:
+/// don't ask again on close) and when it failed (false).
+/// </summary>
+public sealed class AppUpdateHost(Func<Task<bool>> confirmDiscard, Action<bool> restarting, Action<string> notify, Func<string, Task> openUrl) : IUpdateHost
+{
+    public async Task<bool> PrepareRestartAsync()
+    {
+        if (!await confirmDiscard().ConfigureAwait(true))
+        {
+            return false;
+        }
+        restarting(true);
+        return true;
+    }
+
+    public void RestartFailed() => restarting(false);
+
+    public void Notify(string message) => notify(message);
+
+    public Task OpenUrlAsync(string url) => openUrl(url);
 }
 
 /// <summary>The updater's state in <see cref="Settings"/>.</summary>

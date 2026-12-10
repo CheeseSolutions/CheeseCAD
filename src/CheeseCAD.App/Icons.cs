@@ -1,29 +1,39 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using CheeseSolutions.Avalonia;
+using Suite = CheeseSolutions.Avalonia.Icons;
 
 namespace CheeseCAD.App;
 
 /// <summary>
-/// CheeseCAD's own icon set: vector paths on a 24×24 grid, drawn in a few roles
-/// (outline, accent for what the command makes, body fill, ...), so they stay crisp
-/// at any size and match the dark theme.
+/// CheeseCAD's icons. The CAD tools and constraints are CheeseCAD's own: vector paths on a 24×24 grid, drawn in a few
+/// roles (outline, accent for what the command makes, body fill, ...), so they stay crisp at any size and follow the
+/// theme. Generic glyphs (file, edit, settings, ...) come from the suite's set (CheeseSolutions.Avalonia <c>Icons</c>,
+/// Lucide; CheeseHub ADR 0018), drawn by the shared <see cref="Icon"/> control.
 /// </summary>
 public static class Icons
 {
+    /// <summary>CheeseCAD's names for the suite's generic glyphs.</summary>
+    private static readonly Dictionary<string, Func<Geometry>> Generic = new(StringComparer.Ordinal)
+    {
+        ["new"] = () => Suite.FilePlus,
+        ["open"] = () => Suite.FolderOpen,
+        ["save"] = () => Suite.Save,
+        ["undo"] = () => Suite.Undo2,
+        ["redo"] = () => Suite.Redo2,
+        ["settings"] = () => Suite.Settings,
+        ["measure"] = () => Suite.Ruler,
+        ["delete"] = () => Suite.Trash2,
+        ["finish"] = () => Suite.Check,
+    };
+
     // Layer roles: s = outline, a = accent stroke (the new/affected part), d = dashed outline,
     // e = dashed accent, f = body fill (with outline), F = accent fill, p = point (accent fill),
     // r = red stroke, g = green stroke, o = orange (construction) dashed.
     private static readonly Dictionary<string, (char Role, string Path)[]> Definitions = new(StringComparer.Ordinal)
     {
-        // ------------------------------------------------------------ file / edit
-        ["new"] = [('s', "M6,3 H14 L19,8 V21 H6 Z"), ('s', "M14,3 V8 H19"), ('a', "M12.5,12 V18 M9.5,15 H15.5")],
-        ["open"] = [('s', "M3,6 H9 L11,8 H20 V19 H3 Z"), ('F', "M3,19 L6,11 H22 L19,19 Z")],
-        ["save"] = [('s', "M4,4 H17 L20,7 V20 H4 Z"), ('s', "M8,4 V9 H15 V4"), ('a', "M7,20 V14 H17 V20")],
-        ["undo"] = [('s', "M5,10 H15 A5,5 0 0,1 15,20 H10"), ('a', "M9,6 L5,10 L9,14")],
-        ["redo"] = [('s', "M19,10 H9 A5,5 0 0,0 9,20 H14"), ('a', "M15,6 L19,10 L15,14")],
-
         // ------------------------------------------------------------ solid
         ["sketch"] = [('s', "M2,17 L8,11 H22 L16,17 Z"), ('a', "M9,15 L18,6 L20,8 L11,17 L8,18 Z"), ('a', "M16,8 L18,10")],
         ["extrude"] = [('f', "M5,12 L12,8.5 L19,12 V17 L12,20.5 L5,17 Z"), ('s', "M5,12 L12,15.5 L19,12 M12,15.5 V20.5"), ('a', "M12,12 V2 M8.8,5.2 L12,2 L15.2,5.2")],
@@ -40,9 +50,7 @@ public static class Icons
         ["script"] = [('a', "M9,4 C6,4 7.5,9 7,10.5 C6.7,11.5 5.5,12 4,12 C5.5,12 6.7,12.5 7,13.5 C7.5,15 6,20 9,20"), ('a', "M15,4 C18,4 16.5,9 17,10.5 C17.3,11.5 18.5,12 20,12 C18.5,12 17.3,12.5 17,13.5 C16.5,15 18,20 15,20"), ('p', "M11,12 A1,1 0 1,0 13,12 A1,1 0 1,0 11,12 Z")],
         ["import"] = [('f', "M6,11 L13,8 L20,11 V18 L13,21 L6,18 Z"), ('a', "M2,4 L9,11 M9,6 V11 H4")],
         ["export"] = [('f', "M4,11 L11,8 L18,11 V18 L11,21 L4,18 Z"), ('a', "M14,9 L21,2 M16,2 H21 V7")],
-        ["measure"] = [('s', "M2,16 L16,2 L22,8 L8,22 Z"), ('a', "M6,12 L8,14 M9,9 L12,12 M12,6 L14,8 M15,3 L18,6")],
         ["parameters"] = [('s', "M4,6 H20 M4,12 H20 M4,18 H20"), ('a', "M14,4 V8 M8,10 V14 M16,16 V20")],
-        ["settings"] = [('s', "M12,2.5 L14,5 L17.5,4.5 L18,8 L21,10 L19.5,13 L21,16 L18,17 L17.5,20 L14,19.5 L12,22 L10,19.5 L6.5,20 L6,17 L3,16 L4.5,13 L3,10 L6,8 L6.5,4.5 L10,5 Z"), ('a', "M9,12 A3,3 0 1,0 15,12 A3,3 0 1,0 9,12 Z")],
 
         // ------------------------------------------------------------ sketch tools
         ["select"] = [('s', "M6,3 V19 L10,15 L13,21 L15.5,20 L12.5,14 H18 Z")],
@@ -65,8 +73,6 @@ public static class Icons
         ["project"] = [('f', "M7,4 L12,2 L17,4 V8 L12,10 L7,8 Z"), ('a', "M12,11 V17 M9.5,14.5 L12,17 L14.5,14.5"), ('s', "M2,21 L6,18 H22 L18,21 Z")],
         ["dimension"] = [('s', "M3,8 V19 M21,8 V19"), ('a', "M3,15 H21 M6,12.5 L3,15 L6,17.5 M18,12.5 L21,15 L18,17.5"), ('s', "M9,10 V5 M9,5 L7.5,6.5 M13,5 H15.5 V7 H13 V10 H15.5")],
         ["construction"] = [('o', "M4,20 L20,4"), ('p', "M2,18 H6 V22 H2 Z M18,2 H22 V6 H18 Z")],
-        ["delete"] = [('s', "M5,7 H19 M10,7 V4 H14 V7 M7,7 L8,21 H16 L17,7"), ('r', "M10.5,11 V17 M13.5,11 V17")],
-        ["finish"] = [('g', "M4,12.5 L9.5,18 L20,6")],
 
         // ------------------------------------------------------------ constraints
         ["coincident"] = [('s', "M3,20 L12,12 L21,17"), ('a', "M9,12 A3,3 0 1,0 15,12 A3,3 0 1,0 9,12 Z")],
@@ -91,10 +97,28 @@ public static class Icons
     private static IBrush Orange => AppTheme.Brush(AppTheme.Construction);
     private static readonly Dictionary<string, (char Role, Geometry Geometry)[]> Parsed = new(StringComparer.Ordinal);
 
-    public static bool Has(string name) => Definitions.ContainsKey(name);
+    public static bool Has(string name) => Generic.ContainsKey(name) || Definitions.ContainsKey(name);
 
     /// <summary>An icon control (<paramref name="size"/> px square).</summary>
-    public static Control Make(string name, double size = 24) => new IconView(name) { Width = size, Height = size };
+    public static Control Make(string name, double size = 24)
+    {
+        if (!Generic.TryGetValue(name, out var geometry))
+        {
+            return new IconView(name) { Width = size, Height = size };
+        }
+        // In the outline colour of the CAD icons next to it (finish: success green), dimmed the same way when disabled.
+        var icon = new Icon { Data = geometry(), Width = size, Height = size, Stroke = name == "finish" ? Green : Outline };
+        icon.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsEffectivelyEnabledProperty)
+            {
+                icon.Opacity = icon.IsEffectivelyEnabled ? 1 : DisabledOpacity;
+            }
+        };
+        return icon;
+    }
+
+    private const double DisabledOpacity = 0.35;
 
     internal static (char Role, Geometry Geometry)[] Layers(string name)
     {
@@ -131,7 +155,7 @@ public static class Icons
         {
             var scale = Math.Min(Bounds.Width, Bounds.Height) / 24;
             var stroke = 1.6;
-            var dim = IsEffectivelyEnabled ? 1.0 : 0.35;
+            var dim = IsEffectivelyEnabled ? 1.0 : DisabledOpacity;
             using var opacity = context.PushOpacity(dim);
             using var transform = context.PushTransform(Matrix.CreateScale(scale, scale));
             foreach (var (role, geometry) in Layers(_name))

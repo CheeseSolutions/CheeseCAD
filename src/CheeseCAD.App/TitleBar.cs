@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Chrome;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CheeseSolutions.Avalonia;
@@ -10,9 +8,11 @@ using CheeseSolutions.Avalonia;
 namespace CheeseCAD.App;
 
 /// <summary>
-/// Fusion-style title bar drawn by the app in place of the system one: logo and menu on the
-/// left, the document name centred, the window's caption buttons (drawn by the platform) on the
-/// right. Empty space drags the window; double-clicking it maximizes, as with a native title bar.
+/// Fusion-style title bar drawn by the app in place of the system one: app icon and menu on the left, the document name
+/// centred, the suite's <see cref="CaptionButtons"/> on the right (CheeseSolutions.Avalonia, CheeseHub ADR 0018).
+/// <see cref="CheeseWindowChrome.TitleBar"/> makes empty space drag the window and a double-click maximize it; the menu
+/// handles its own presses, so clicking it never starts a drag. On macOS the system's traffic lights stay at the left
+/// (<see cref="CheeseWindowChrome.TitleBarInset"/>).
 /// </summary>
 public sealed class TitleBar : UserControl
 {
@@ -29,32 +29,49 @@ public sealed class TitleBar : UserControl
         TextTrimming = TextTrimming.CharacterEllipsis,
         IsHitTestVisible = false,
     };
-    private readonly Border _captionSpace = new();
 
     public TitleBar(Window window, Menu menu)
     {
+        // The brand mark: the app icon at 20 px (CheeseHub icons-branding.md).
         var logo = new Image
         {
             Source = MainWindow.AppIcon,
-            Width = 18,
-            Height = 18,
+            Width = 20,
+            Height = 20,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 4, 0),
+            Margin = new Thickness(9, 0, 4, 0),
             IsHitTestVisible = false,
         };
         RenderOptions.SetBitmapInterpolationMode(logo, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
         menu.VerticalAlignment = VerticalAlignment.Center;
         menu.Background = Brushes.Transparent;
-        // The menu sits in the drag area but must get clicks itself.
-        WindowDecorationProperties.SetElementRole(menu, WindowDecorationsElementRole.User);
 
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Children = { logo, menu } };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = CheeseWindowChrome.TitleBarInset, Children = { logo, menu } };
+        var captions = new CaptionButtons { Margin = new Thickness(0, 0, 2, 0) };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         Grid.SetColumn(left, 0);
-        Grid.SetColumn(_captionSpace, 2);
-        // The title spans the whole bar so it is centred on the window, not on the gap.
-        Grid.SetColumnSpan(_title, 3);
-        row.Children.AddRange([_title, left, _captionSpace]);
+        Grid.SetColumn(captions, 2);
+        row.Children.AddRange([_title, left, captions]);
+        // The title is centred on the window, not on the gap, unless that would put it over the menu or the buttons
+        // (a narrow window): then it fills the gap and is trimmed.
+        void Place()
+        {
+            // Measured apart: measuring the title itself would upset the bar's layout.
+            var probe = new TextBlock { Text = _title.Text, FontSize = _title.FontSize, FontFamily = _title.FontFamily };
+            probe.Measure(Size.Infinity);
+            var fits = probe.DesiredSize.Width / 2 + Math.Max(left.Bounds.Width, captions.Bounds.Width) + 8 <= row.Bounds.Width / 2;
+            Grid.SetColumn(_title, fits ? 0 : 1);
+            Grid.SetColumnSpan(_title, fits ? 3 : 1);
+        }
+        row.SizeChanged += (_, _) => Place();
+        left.SizeChanged += (_, _) => Place();
+        _title.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty)
+            {
+                Place();
+            }
+        };
 
         var bar = new Border
         {
@@ -62,24 +79,8 @@ public sealed class TitleBar : UserControl
             Height = BarHeight,
             Child = row,
         };
-        WindowDecorationProperties.SetElementRole(bar, WindowDecorationsElementRole.TitleBar);
+        CheeseWindowChrome.TitleBar(window, bar);
         Content = bar;
-
-        // Where the platform doesn't draw them itself, Avalonia overlays its own title and
-        // caption buttons: the title is ours, and full screen has no button in Fusion.
-        WindowDrawnDecorations.SetTitleBarDecorations(window,
-            TitleBarDecorations.MinimizeButton | TitleBarDecorations.MaximizeButton | TitleBarDecorations.CloseButton);
-
-        // Keep clear of the caption buttons the platform draws over the client area.
-        void Fit() => _captionSpace.Width = CaptionButtonsWidth(window);
-        window.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == Window.WindowDecorationMarginProperty || e.Property == Window.WindowStateProperty)
-            {
-                Fit();
-            }
-        };
-        Fit();
     }
 
     public string Title
@@ -87,11 +88,4 @@ public sealed class TitleBar : UserControl
         get => _title.Text ?? "";
         set => _title.Text = value;
     }
-
-    /// <summary>
-    /// Width reserved at the right for minimize/maximize/close. Platforms don't report it, so
-    /// this is the Windows 11 size (3 × 46 px); the drawn decorations are about the same.
-    /// </summary>
-    private static double CaptionButtonsWidth(Window window) =>
-        window.WindowState == WindowState.FullScreen ? 0 : 3 * 46;
 }

@@ -57,6 +57,9 @@ internal static partial class Program
     [LoggerMessage(Level = LogLevel.Information, Message = "Closed")]
     private static partial void Closed(ILogger log);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Start-up update check failed")]
+    internal static partial void UpdateCheckFailed(ILogger log, Exception error);
+
     /// <summary>Runs <c>cheesecad</c> from this folder with <paramref name="args"/> and returns its exit code.</summary>
     private static int RunCli(string[] args)
     {

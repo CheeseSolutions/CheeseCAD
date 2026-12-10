@@ -7,6 +7,7 @@ using CheeseCAD.Model;
 using CheeseCAD.Model.Export;
 using CheeseCAD.Model.Regeneration;
 using CheeseSolutions.Avalonia;
+using CheeseSolutions.Avalonia.Updates;
 
 namespace CheeseCAD.App;
 
@@ -225,22 +226,47 @@ public static class Dialogs
         return window.ShowDialog(owner);
     }
 
-    /// <summary>Edits settings; returns true when saved.</summary>
-    public static async Task<bool> EditSettings(Window owner, Settings settings, bool canChooseNightlies = false)
+    /// <summary>What's new after an update (CheeseSolutions.Avalonia <see cref="WhatsNewView"/>): the release notes and "Got it".</summary>
+    public static Window WhatsNew(UpdateBannerViewModel updates) => new()
+    {
+        Title = updates.WhatsNewTitle,
+        Width = 560,
+        Height = 520,
+        MinWidth = 360,
+        MinHeight = 240,
+        WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        ShowInTaskbar = false,
+        Content = new Border { Background = Ui.PanelBackground, Child = new WhatsNewView { DataContext = updates } },
+    };
+
+    /// <summary>
+    /// Edits settings; returns true when saved. Updates: "Check for updates at start" and "Nightly builds" are saved with
+    /// the rest; "Check now" checks at once and offers what it finds in the update banner.
+    /// </summary>
+    public static async Task<bool> EditSettings(Window owner, Settings settings, UpdateBannerViewModel updates)
     {
         var autosave = new NumericUpDown { Minimum = 0, Maximum = 3600, Increment = 30, Value = settings.AutosaveSeconds, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
         var grid = new CheckBox { Content = "Show the grid", IsChecked = settings.ShowGrid };
         var ortho = new CheckBox { Content = "Orthographic projection", IsChecked = settings.Orthographic };
-        var updates = new CheckBox { Content = "Check for updates at start", IsChecked = settings.CheckForUpdates };
+        var checkOnStart = new CheckBox { Content = "Check for updates at start", IsChecked = updates.CheckOnStart };
         // Untouched, an install follows the builds it came from (a nightly stays on nightlies).
-        var followsNightlies = settings.NightlyBuilds ?? Versions.IsNightlyVersion(AppUpdates.Version);
+        var followsNightlies = updates.NightlyBuilds;
         var nightlies = new CheckBox
         {
             Content = "Nightly builds (from the next start)",
             IsChecked = followsNightlies,
-            IsVisible = canChooseNightlies,
+            IsVisible = updates.CanChooseNightlies,
         };
         ToolTip.SetTip(nightlies, "Daily builds of what is new, before it is released. Going back waits for a release newer than the nightly.");
+        var checkNow = new Button { Content = "Check now", Command = updates.CheckNowCommand, IsVisible = updates.CanCheck };
+        var updateStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = Ui.HeaderBrush, VerticalAlignment = VerticalAlignment.Center };
+        void ShowUpdateStatus() => updateStatus.Text = updates.StatusText ?? updates.ModeText;
+        void OnUpdatesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => ShowUpdateStatus();
+        updates.PropertyChanged += OnUpdatesChanged;
+        ShowUpdateStatus();
+        var checkRow = new DockPanel { Children = { checkNow, updateStatus } };
+        DockPanel.SetDock(checkNow, Dock.Left);
+        updateStatus.Margin = new Thickness(checkNow.IsVisible ? 8 : 0, 0, 0, 0);
         var mouse = new ComboBox
         {
             ItemsSource = new[] { "Middle-drag orbits, right-drag pans", "Fusion 360: middle-drag pans, Shift+middle orbits" },
@@ -267,7 +293,7 @@ public static class Dialogs
                 Ui.Header("Autosave unsaved work every (seconds, 0 = off)"), autosave,
                 Ui.Header("Mouse"), mouse,
                 Ui.Header("Viewport at start"), grid, ortho,
-                Ui.Header("Updates"), updates, nightlies,
+                Ui.Header("Updates"), checkOnStart, nightlies, checkRow,
                 new TextBlock { Text = $"Settings file: {Settings.FilePath}", TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = Ui.HeaderBrush },
                 Buttons(save, cancel),
             },
@@ -279,10 +305,10 @@ public static class Dialogs
             settings.AutosaveSeconds = (int)(autosave.Value ?? 60);
             settings.ShowGrid = grid.IsChecked == true;
             settings.Orthographic = ortho.IsChecked == true;
-            settings.CheckForUpdates = updates.IsChecked == true;
+            updates.CheckOnStart = checkOnStart.IsChecked == true;
             if (nightlies.IsChecked == true != followsNightlies)
             {
-                settings.NightlyBuilds = nightlies.IsChecked == true;
+                updates.NightlyBuilds = nightlies.IsChecked == true;
             }
             settings.Mouse = mouse.SelectedIndex == 1 ? "fusion" : "orbit-middle";
             settings.Theme = theme.SelectedItem as string ?? CheeseTheme.System;
@@ -292,6 +318,7 @@ public static class Dialogs
             window.Close();
         };
         await window.ShowDialog(owner);
+        updates.PropertyChanged -= OnUpdatesChanged;
         if (!saved)
         {
             AppTheme.Current.Preview(null);
