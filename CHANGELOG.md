@@ -9,8 +9,8 @@ release (`dotnet cheese changes release`).
 
 ### Added
 - **Light and High contrast themes**, chosen under Settings → Theme, which previews while you choose. The default, **System**, follows your desktop's light or dark setting and its high-contrast mode. The colours follow the shared CheeseSolutions palette: selected items are yellow, hovered ones a lighter yellow, and the X / Y / Z axes are red, green and blue everywhere, sketches and the measuring tool included.
-- **Nightly builds** in Settings: an installed copy can switch to the daily pre-releases, or back to regular releases (from the next start). The update bar also has **Skip**, so a version you skip is not offered at start again.
-- A new version is now offered in a bar above the status bar (**When I quit**, **Restart now**, **Skip**), and after an update CheeseCAD shows **What's new** with the release notes. **Restart now** first asks to save unsaved changes; Cancel keeps working and the update installs when you quit.
+- **Nightly builds** in Settings: an installed copy can switch to the daily pre-releases, or back to regular releases (from the next start).
+- The update bar sits above the status bar and looks as in the other CheeseSolutions apps: **When I quit**, **Restart now** and **Skip** (a skipped version is not offered at start again). From the next update on, CheeseCAD shows **What's new** with the release notes afterwards. **Restart now** first asks to save unsaved changes; Cancel keeps working and the update installs when you quit.
 
   Settings → Updates also has **Check now**, next to Check for updates at start and Nightly builds.
 
