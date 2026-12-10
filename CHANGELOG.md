@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.2.0] - 2026-12-10
+
+### Added
+- **Light and High contrast themes**, chosen under Settings → Theme, which previews while you choose. The default, **System**, follows your desktop's light or dark setting and its high-contrast mode. The colours follow the shared CheeseSolutions palette: selected items are yellow, hovered ones a lighter yellow, and the X / Y / Z axes are red, green and blue everywhere, sketches and the measuring tool included.
+- **Nightly builds** in Settings: an installed copy can switch to the daily pre-releases, or back to regular releases (from the next start).
+- The update bar sits above the status bar and looks as in the other CheeseSolutions apps: **When I quit**, **Restart now** and **Skip** (a skipped version is not offered at start again). From the next update on, CheeseCAD shows **What's new** with the release notes afterwards. **Restart now** first asks to save unsaved changes; Cancel keeps working and the update installs when you quit.
+
+  Settings → Updates also has **Check now**, next to Check for updates at start and Nightly builds.
+
+- CheeseCAD reopens where you left it: the window keeps its size, position and maximized state between starts.
+
+### Changed
+- Settings and crash-recovery files moved to the CheeseHub folders (`~/.config/CheeseHub/CheeseCAD` and `~/.local/share/CheeseHub/CheeseCAD` on Linux, `%APPDATA%\CheeseHub\CheeseCAD` and `%LOCALAPPDATA%\CheeseHub\CheeseCAD` on Windows); the first start moves them there. CheeseCAD now keeps a log of each day next to the recovery files.
+- New title bar and icons, shared with the other CheeseSolutions apps: the title bar shows the CheeseCAD icon and its own minimize, maximize and close buttons (on macOS the system's window buttons stay at the top left), and the file, edit, settings, measure, delete and finish icons come from the Lucide set. The CAD tool and constraint icons are unchanged.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added
