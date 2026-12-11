@@ -8,7 +8,7 @@
   "sizeBudgetMB": {
     "linux-x64": 230,
     "linux-arm64": 232,
-    "win-x64": 325,
+    "win-x64": 210,
     "win-arm64": 340,
     "osx-arm64": 220,
     "osx-x64": 215
