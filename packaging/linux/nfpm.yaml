@@ -54,7 +54,7 @@ overrides:
       - libice6
       - libsm6
       - libgl1
-      - libicu76 | libicu74 | libicu72 | libicu70
+      - libicu78 | libicu77 | libicu76 | libicu74 | libicu72 | libicu70
   rpm:
     depends:
       - fontconfig
