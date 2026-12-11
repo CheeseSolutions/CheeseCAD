@@ -1,0 +1,37 @@
+# Flatpak manifest template for the CheeseSolutions Flatpak repository (CheeseHub ADR 0021). CheeseSolutions/flatpak
+# fills it for each stable release (@VERSION@ and the sha256 of each architecture's distro tarball) and builds it.
+# Not for Flathub.
+#
+# The app is the release tarball built with distroProperties (CheeseUpdater=false): Flatpak updates it, so the app
+# only says when a new version exists. The native libraries (OpenCASCADE, the geometric constraint solver) come with
+# the tarball.
+id: io.github.CheeseSolutions.CheeseCAD
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: cheesecad
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Designs, exports and imports live wherever the user keeps them; scripts are C# (trusted per design) and may read
+  # files next to the design.
+  - --filesystem=home
+modules:
+  - name: cheesecad
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/cheesecad /app/bin
+      - cp -a lib/. /app/lib/cheesecad/
+      - ln -s /app/lib/cheesecad/cheesecad /app/bin/cheesecad
+      - cp -a share/. /app/share/
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        url: https://github.com/CheeseSolutions/CheeseCAD/releases/download/v@VERSION@/cheesecad-@VERSION@-linux-x64.tar.gz
+        sha256: '@SHA256_LINUX_X64@'
+      - type: archive
+        only-arches: [aarch64]
+        url: https://github.com/CheeseSolutions/CheeseCAD/releases/download/v@VERSION@/cheesecad-@VERSION@-linux-arm64.tar.gz
+        sha256: '@SHA256_LINUX_ARM64@'
