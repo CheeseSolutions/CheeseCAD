@@ -1,0 +1,26 @@
+# Maintainer: Peter Lenkefi <lenkefi.peti at gmail dot com>
+# AUR package from the release's distro tarball (built with -p:CheeseUpdater=false: pacman updates it).
+# dotnet cheese manifests fills in the version and checksums. OCCT is bundled in the tarball.
+pkgname=cheesecad-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Parametric CAD for solid modelling and 3D printing, scriptable in C#'
+arch=('x86_64' 'aarch64')
+url='https://github.com/CheeseSolutions/CheeseCAD'
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libx11' 'libice' 'libsm' 'libglvnd' 'icu')
+provides=('cheesecad')
+conflicts=('cheesecad')
+options=('!strip' '!debug')
+source_x86_64=("https://github.com/CheeseSolutions/CheeseCAD/releases/download/v${pkgver}/cheesecad-${pkgver}-linux-x64.tar.gz")
+source_aarch64=("https://github.com/CheeseSolutions/CheeseCAD/releases/download/v${pkgver}/cheesecad-${pkgver}-linux-arm64.tar.gz")
+sha256sums_x86_64=('@SHA256_LINUX_X64@')
+sha256sums_aarch64=('@SHA256_LINUX_ARM64@')
+
+package() {
+  cd "cheesecad-${pkgver}"
+  install -d "$pkgdir/usr/lib/cheesecad" "$pkgdir/usr/bin"
+  cp -a lib/. "$pkgdir/usr/lib/cheesecad/"
+  ln -s /usr/lib/cheesecad/cheesecad "$pkgdir/usr/bin/cheesecad"
+  cp -a share/. "$pkgdir/usr/share/"
+}
