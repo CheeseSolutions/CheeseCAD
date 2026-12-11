@@ -2,8 +2,6 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>CheeseCAD.App</RootNamespace>
-    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
-    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <!-- A release (dotnet cheese publish/package -r <rid>): self-contained with the .NET runtime. No
        trimming or Native AOT (Roslyn compiles and loads scripts at run time), and no ReadyToRun: it added 80 MB. -->
@@ -46,8 +44,4 @@
     <MSBuild Projects="$(MSBuildThisFileDirectory)../CheeseCAD.Cli/CheeseCAD.Cli.csproj" Targets="Restore;Publish"
              Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);Version=$(Version);PublishDir=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))" />
   </Target>
-  <!-- Licences travel with every build (AppImage, Flatpak, archives). -->
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../../LICENSE;$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-  </ItemGroup>
 </Project>
