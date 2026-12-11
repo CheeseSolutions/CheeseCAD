@@ -54,7 +54,7 @@ Not yet.
 |---|---|---|
 | Windows | Setup.exe (per user, no admin) | Portable zip. winget: not yet |
 | macOS | .dmg | .pkg, zip. Homebrew: not yet |
-| Linux | AppImage | .deb, .rpm, tar.gz. Flathub, AUR and the apt/dnf repo: not yet |
+| Linux | AppImage | [apt/dnf repo](https://cheesesolutions.github.io/packages/) (`cheesecad`), .deb, .rpm, tar.gz. Flathub and AUR: not yet |
 
 Nightly builds: the pre-releases on the [releases page](https://github.com/CheeseSolutions/CheeseCAD/releases); a nightly install updates to newer nightlies.
 <!-- /cheese:install -->
@@ -62,7 +62,8 @@ Nightly builds: the pre-releases on the [releases page](https://github.com/Chees
 ## Updating
 The AppImage and the Windows and macOS installs update themselves: when a new release is out, CheeseCAD offers to
 restart into it, or to install it when you quit (Help ▸ Check for updates looks right away). A nightly install
-updates to newer nightlies. For the `.deb`, `.rpm` and tar.gz, install the new package.
+updates to newer nightlies. For the `.deb`, `.rpm` and tar.gz, CheeseCAD tells you when a new version is out; install
+the new package. From the apt/dnf repo, your package manager updates it (`apt upgrade`, `dnf upgrade`).
 
 ## Development
 You need the .NET 11 SDK, CMake and a C++23 compiler. The native dependencies (OCCT, Eigen, Boost) come from vcpkg
