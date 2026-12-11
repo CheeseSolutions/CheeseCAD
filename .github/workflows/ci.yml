@@ -27,12 +27,14 @@ jobs:
       timeout-minutes: 60
       # xUnit v3 on Microsoft.Testing.Platform, one suite at a time: dotnet test ignores --minimum-expected-tests for
       # a whole solution, and a suite whose tests fail to start still exits 0. Each floor is a little under the
-      # suite's count; raise them as the suites grow. Then the example scripts and the command line, end to end.
+      # suite's count; raise them as the suites grow. --long-running with --xunit-diagnostics names a test still running
+      # after 5 minutes; --timeout stops the suite. Then the example scripts and the command line, end to end.
       test-command: |
         status=0
         while read -r suite minimum; do
           echo "::group::$suite"
-          dotnet test --project "tests/$suite" --minimum-expected-tests "$minimum" --timeout 10m || status=1
+          dotnet test --project "tests/$suite" --minimum-expected-tests "$minimum" \
+            --long-running 300 --xunit-diagnostics on --timeout 10m || status=1
           echo "::endgroup::"
         done <<'SUITES'
         CheeseCAD.Api.Tests 22

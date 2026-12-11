@@ -18,6 +18,8 @@ finish-args:
   # Designs, exports and imports live wherever the user keeps them; scripts are C# (trusted per design) and may read
   # files next to the design.
   - --filesystem=home
+  # The update notice reads the latest release from GitHub.
+  - --share=network
 modules:
   - name: cheesecad
     buildsystem: simple
