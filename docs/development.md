@@ -89,4 +89,5 @@ dotnet cheese package -r linux-x64 --version 0.1.0   # AppImage, tar.gz, deb, rp
   `CheeseCAD.AppImage export part.cheesecad -o part.step` works.
 - Releases, nightlies and the release PR: CheeseHub `docs/guides/release-process.md` (`.github/workflows/release.yml`,
   `nightly.yml`). Changelog fragments go in `changes/unreleased/`.
-- Flatpak: `packaging/flatpak/` (manifest written, not yet built; see its README).
+- Flatpak: `packaging/flatpak/<app-id>.yml.in`, the template that CheeseSolutions/flatpak fills and builds for each
+  stable release (CheeseHub ADR 0021).
