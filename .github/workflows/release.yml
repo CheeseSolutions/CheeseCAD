@@ -1,7 +1,7 @@
 # Releases from CheeseHub's reusable workflow (CheeseHub docs/guides/release-process.md, ADR 0014). Run by hand: it
 # opens (or updates) the release PR "Release vX.Y.Z" from changes/unreleased/. Merging that PR changes CHANGELOG.md on
 # main, which runs this again and publishes the release: every RID built and packaged (each build runs
-# .github/actions/cheese-native first, ADR 0015), the GitHub release, and the manifests. dry_run builds everything and
+# .github/actions/cheese-native first, ADR 0015), the GitHub release, the manifests and the winget update PR. dry_run builds everything and
 # releases nothing. The hub tag moves with the SDK and tool pins.
 name: release
 
@@ -28,4 +28,5 @@ jobs:
     with:
       version: ${{ inputs.version || '' }}
       dry-run: ${{ inputs.dry_run || false }}
+      winget-id: CheeseSolutions.CheeseCAD
     secrets: inherit
