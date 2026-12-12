@@ -46,6 +46,15 @@
     <category>3DGraphics</category>
     <category>Engineering</category>
   </categories>
+  <keywords>
+    <keyword>CAD</keyword>
+    <keyword>3D</keyword>
+    <keyword>3D printing</keyword>
+    <keyword>parametric</keyword>
+    <keyword>STEP</keyword>
+    <keyword>STL</keyword>
+    <keyword>3MF</keyword>
+  </keywords>
   <releases>
     <!-- @RELEASES@ -->
   </releases>

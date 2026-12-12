@@ -4,7 +4,7 @@
 pkgname=cheesecad-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Parametric CAD for solid modelling and 3D printing, scriptable in C#'
+pkgdesc='@SUMMARY@'
 arch=('x86_64' 'aarch64')
 url='https://github.com/CheeseSolutions/CheeseCAD'
 license=('GPL-3.0-or-later')

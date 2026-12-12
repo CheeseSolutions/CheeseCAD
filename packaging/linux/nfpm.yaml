@@ -7,10 +7,10 @@ version: ${VERSION}
 section: graphics
 priority: optional
 maintainer: Peter Lenkefi <lenkefi.peti@gmail.com>
-description: |
-  Parametric CAD for solid modelling and 3D printing, scriptable in C#.
-  Constrained sketches, features on an editable timeline, parameters with
-  expressions, STEP/STL/3MF export, and a command line (cheesecad).
+# The summary and description come from the metainfo (cheese package fills them).
+description: '@SUMMARY@
+
+  @DESCRIPTION@'
 vendor: Peter Lenkefi
 homepage: https://github.com/CheeseSolutions/CheeseCAD
 license: GPL-3.0-or-later
