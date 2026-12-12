@@ -27,11 +27,11 @@ public static class AppFolders
     /// <summary>
     /// Moves what CheeseCAD 0.1 left in its own folders into the suite's, once (when the new folder does not exist
     /// yet). Only the recovery folder leaves the old data folder: on Windows the rest is the installed app. Skipped
-    /// when <c>CHEESECAD_HOME</c> or <c>CHEESEHUB_HOME</c> points elsewhere. Returns lines for the log.
+    /// when <c>CHEESECAD_HOME</c> or <c>CHEESEHUB_HOME</c> points elsewhere (CheeseSolutions.Platform
+    /// <see cref="AppPaths.IsRedirected(string)"/>). Returns lines for the log.
     /// </summary>
     public static IReadOnlyList<string> MoveEarlierFolders() =>
-        Environment.GetEnvironmentVariable(AppPaths.HomeVariable(CheeseApp.Name)) is { Length: > 0 } ||
-        Environment.GetEnvironmentVariable("CHEESEHUB_HOME") is { Length: > 0 }
+        AppPaths.IsRedirected(CheeseApp.Name)
             ? []
             : MoveEarlierFolders(EarlierConfig, EarlierData, Paths);
 
