@@ -9,13 +9,11 @@ namespace CheeseCAD.App;
 /// </summary>
 public static class AppFolders
 {
-    public const string AppName = "CheeseCAD";
-
-    public static AppPaths Paths { get; } = AppPaths.For(AppName);
+    public static AppPaths Paths { get; } = AppPaths.For(CheeseApp.Name);
 
     /// <summary>Where CheeseCAD 0.1 kept its settings: <c>%APPDATA%\CheeseCAD</c>, else <c>$XDG_CONFIG_HOME/cheesecad</c>.</summary>
     public static string EarlierConfig => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), CheeseApp.Name)
         : Path.Combine(XdgHome("XDG_CONFIG_HOME", ".config"), "cheesecad");
 
     /// <summary>
@@ -23,7 +21,7 @@ public static class AppFolders
     /// Velopack's install folder on Windows, else <c>$XDG_DATA_HOME/cheesecad</c>.
     /// </summary>
     public static string EarlierData => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CheeseApp.Name)
         : Path.Combine(XdgHome("XDG_DATA_HOME", Path.Combine(".local", "share")), "cheesecad");
 
     /// <summary>
@@ -32,7 +30,7 @@ public static class AppFolders
     /// when <c>CHEESECAD_HOME</c> or <c>CHEESEHUB_HOME</c> points elsewhere. Returns lines for the log.
     /// </summary>
     public static IReadOnlyList<string> MoveEarlierFolders() =>
-        Environment.GetEnvironmentVariable(AppPaths.HomeVariable(AppName)) is { Length: > 0 } ||
+        Environment.GetEnvironmentVariable(AppPaths.HomeVariable(CheeseApp.Name)) is { Length: > 0 } ||
         Environment.GetEnvironmentVariable("CHEESEHUB_HOME") is { Length: > 0 }
             ? []
             : MoveEarlierFolders(EarlierConfig, EarlierData, Paths);

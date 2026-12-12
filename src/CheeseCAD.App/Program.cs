@@ -6,12 +6,6 @@ namespace CheeseCAD.App;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// The app id: also the X11 WM_CLASS and the Wayland app_id, so desktops match windows to
-    /// the desktop file (<c>StartupWMClass</c>) and show the right icon.
-    /// </summary>
-    public const string AppId = "io.github.CheeseSolutions.CheeseCAD";
-
     /// <summary>The <c>cheesecad</c> command's verbs: given one, the app hands over to the command next to it.</summary>
     private static readonly string[] CliVerbs = ["info", "export", "set", "help", "--help", "-h"];
 
@@ -30,10 +24,10 @@ internal static partial class Program
             return RunCli(args);
         }
         var moved = AppFolders.MoveEarlierFolders();
-        using var logs = AppLog.Create(AppFolders.AppName, AppFolders.Paths.Logs);
+        using var logs = AppLog.Create(CheeseApp.Name, AppFolders.Paths.Logs);
         Logs = logs;
         var log = logs.CreateLogger("Session");
-        var version = AppUpdates.Version;
+        var version = CheeseApp.Version;
         var os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
         Started(log, version, os, AppFolders.Paths.Data);
         foreach (var note in moved)
@@ -82,8 +76,10 @@ internal static partial class Program
     public static AppBuilder BuildAvaloniaApp()
     {
         var builder = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
-            .With(new X11PlatformOptions { WmClass = AppId })
-            .With(new WaylandPlatformOptions { AppId = AppId });
+            // The app id (CheeseApp, from the SDK) is also the X11 WM_CLASS and the Wayland app_id, so desktops match
+            // windows to the desktop file (StartupWMClass) and show the right icon.
+            .With(new X11PlatformOptions { WmClass = CheeseApp.Id })
+            .With(new WaylandPlatformOptions { AppId = CheeseApp.Id });
         // Native Wayland when a compositor is available, else X11/XWayland.
         // CHEESECAD_X11=1 forces X11 (XWayland), e.g. to tell backend problems from ours.
         return Environment.GetEnvironmentVariable("CHEESECAD_X11") is null ? builder.UseWaylandWithFallback() : builder;
