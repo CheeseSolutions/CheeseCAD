@@ -10,28 +10,21 @@ namespace CheeseCAD.App;
 /// </summary>
 public static class AppUpdates
 {
-    /// <summary>This build's version, without the commit the SDK appends.</summary>
-    public static string Version { get; } = typeof(AppUpdates).Assembly
-        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion is { } v
-            ? v.Split('+')[0]
-            : "0.0.0";
-
-    public static UpdaterOptions Options { get; } = new(AppFolders.AppName, "CheeseSolutions/CheeseCAD", Version)
+    public static UpdaterOptions Options { get; } = new(CheeseApp.Name, CheeseApp.Repository, CheeseApp.Version)
     {
         HowToUpdate = "This copy of CheeseCAD is updated by its package manager or by hand; the AppImage and the Windows and macOS installs update themselves.",
     };
 
     /// <summary>The updater for this copy: Velopack when it installed it, else nothing.</summary>
     public static UpdateFlow Create(Settings settings) =>
-        new(CheeseUpdates.Create(Options, settings.NightlyBuilds), new SettingsUpdateState(settings), Version);
+        new(CheeseUpdates.Create(Options, settings.NightlyBuilds), new SettingsUpdateState(settings), CheeseApp.Version);
 
     /// <summary>
     /// The update banner, What's new and the Updates settings (CheeseSolutions.Avalonia <see cref="UpdateBannerViewModel"/>,
     /// CheeseHub ADR 0018) on <paramref name="settings"/>; <paramref name="service"/> replaces this copy's updater in tests.
     /// </summary>
     public static UpdateBannerViewModel CreateBanner(Settings settings, IUpdateHost host, IUpdateService? service = null) =>
-        new(Options, service is null ? Create(settings) : new UpdateFlow(service, new SettingsUpdateState(settings), Version), host);
+        new(Options, service is null ? Create(settings) : new UpdateFlow(service, new SettingsUpdateState(settings), CheeseApp.Version), host);
 }
 
 /// <summary>

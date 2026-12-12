@@ -98,8 +98,8 @@ public sealed class MainWindow : Window
         }
     }
 
-    /// <summary>The app icon (packaging/icon/icon.png, rendered from icon.svg).</summary>
-    public static readonly Bitmap AppIcon = new(AssetLoader.Open(new Uri("avares://CheeseCAD.App/Assets/icon.png")));
+    /// <summary>The app icon: CheeseSolutions.Sdk renders it from packaging/icon/icon.svg and embeds it.</summary>
+    public static readonly Bitmap AppIcon = CheeseSolutions.Avalonia.AppIcon.Bitmap(typeof(MainWindow).Assembly.GetName().Name);
 
     public MainWindow(string? path)
     {
