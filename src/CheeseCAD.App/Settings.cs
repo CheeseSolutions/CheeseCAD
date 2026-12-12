@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using CheeseCAD.Model;
 using CheeseSolutions.Avalonia;
 using CheeseSolutions.Platform;
+using CheeseSolutions.Updater;
 
 namespace CheeseCAD.App;
 
@@ -23,22 +24,16 @@ public sealed class Settings
 
     public bool ShowGrid { get; set; } = true;
 
-    /// <summary>Look for a new release at start (installs that update themselves: AppImage, Windows, macOS).</summary>
-    public bool CheckForUpdates { get; set; } = true;
     public bool Orthographic { get; set; }
 
     /// <summary>System, Light, Dark or High contrast (CheeseSolutions.Avalonia <c>CheeseTheme.Choices</c>).</summary>
     public string Theme { get; set; } = "System";
 
-    /// <summary>The release "Skip" was pressed for; not offered at start again.</summary>
-    public string? SkippedVersion { get; set; }
-
-    /// <summary>Notes of a downloaded update, shown once by the version they belong to.</summary>
-    public string? PendingNotes { get; set; }
-    public string? PendingNotesVersion { get; set; }
-
-    /// <summary>Follow the nightly builds (installed copies; from the next start). Null: as the install was packed.</summary>
-    public bool? NightlyBuilds { get; set; }
+    /// <summary>
+    /// The updater's state (CheeseSolutions.Updater): checks at start, nightly builds, a skipped release and the notes
+    /// for What's new. Up to 0.3 these were top-level fields; <see cref="Load(string)"/> moves them once.
+    /// </summary>
+    public UpdateSettings Updates { get; set; } = new();
 
     /// <summary>The main window's last size, position and maximized state (CheeseSolutions.Avalonia); null: the default size, centred.</summary>
     public WindowPlacement? Window { get; set; }
@@ -70,7 +65,8 @@ public sealed class Settings
 
     public static Settings Load(string path)
     {
-        var store = JsonSettingsStore.Load(path, SettingsJson.Default.Settings);
+        var store = JsonSettingsStore.Load(path, SettingsJson.Default.Settings,
+            migrate: root => UpdateSettings.MoveFromTopLevel(root, "updates", JsonNamingPolicy.CamelCase));
         store.Settings._store = store;
         return store.Settings;
     }

@@ -22,14 +22,8 @@ public sealed class UpdatesTests : IDisposable
     {
         var path = Path.Combine(_dir, "settings.json");
         var settings = Settings.Load(path);
-        var state = new SettingsUpdateState(settings)
-        {
-            SkippedVersion = "0.2.0",
-            PendingNotes = "## Fixes",
-            PendingNotesVersion = "0.3.0",
-            NightlyBuilds = true,
-            CheckForUpdates = false,
-        };
+        var state = settings.Updates.Bind(settings.Save);
+        (state.SkippedVersion, state.PendingNotes, state.PendingNotesVersion, state.NightlyBuilds, state.CheckForUpdates) = ("0.2.0", "## Fixes", "0.3.0", true, false);
         state.Save();
 
         var text = File.ReadAllText(path);
@@ -38,7 +32,26 @@ public sealed class UpdatesTests : IDisposable
         Assert.DoesNotContain("loadProblem", text, StringComparison.Ordinal);
         var again = Settings.Load(path);
         Assert.Equal(("0.2.0", "## Fixes", "0.3.0", true, false),
-            (again.SkippedVersion, again.PendingNotes, again.PendingNotesVersion, again.NightlyBuilds, again.CheckForUpdates));
+            (again.Updates.SkippedVersion, again.Updates.PendingNotes, again.Updates.PendingNotesVersion, again.Updates.NightlyBuilds, again.Updates.CheckForUpdates));
+    }
+
+    [Fact]
+    public void The_update_fields_of_0_3_move_into_updates_once()
+    {
+        var path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, """
+            { "theme": "Dark", "checkForUpdates": false, "skippedVersion": "0.4.0", "pendingNotes": "## Fixes",
+              "pendingNotesVersion": "0.3.1", "nightlyBuilds": true }
+            """);
+
+        var settings = Settings.Load(path);
+
+        Assert.Equal("Dark", settings.Theme);
+        Assert.Equal((false, "0.4.0", "## Fixes", "0.3.1", true),
+            (settings.Updates.CheckForUpdates, settings.Updates.SkippedVersion, settings.Updates.PendingNotes, settings.Updates.PendingNotesVersion, settings.Updates.NightlyBuilds));
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"updates\": {", text, StringComparison.Ordinal);
+        Assert.Equal("0.4.0", Settings.Load(path).Updates.SkippedVersion);
     }
 
     [Fact]
@@ -50,7 +63,7 @@ public sealed class UpdatesTests : IDisposable
         Assert.Equal(["/a.cheesecad"], settings.RecentFiles);
         Assert.Equal(30, settings.AutosaveSeconds);
         Assert.Equal("fusion", settings.Mouse);
-        Assert.Null(settings.NightlyBuilds);
+        Assert.Null(settings.Updates.NightlyBuilds);
 
         File.WriteAllText(path, "{ not json");
         var broken = Settings.Load(path);

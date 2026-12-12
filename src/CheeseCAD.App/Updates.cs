@@ -17,14 +17,14 @@ public static class AppUpdates
 
     /// <summary>The updater for this copy: Velopack when it installed it, else nothing.</summary>
     public static UpdateFlow Create(Settings settings) =>
-        new(CheeseUpdates.Create(Options, settings.NightlyBuilds), new SettingsUpdateState(settings), CheeseApp.Version);
+        new(CheeseUpdates.Create(Options, settings.Updates.NightlyBuilds), settings.Updates.Bind(settings.Save), CheeseApp.Version);
 
     /// <summary>
     /// The update banner, What's new and the Updates settings (CheeseSolutions.Avalonia <see cref="UpdateBannerViewModel"/>,
     /// CheeseHub ADR 0018) on <paramref name="settings"/>; <paramref name="service"/> replaces this copy's updater in tests.
     /// </summary>
     public static UpdateBannerViewModel CreateBanner(Settings settings, IUpdateHost host, IUpdateService? service = null) =>
-        new(Options, service is null ? Create(settings) : new UpdateFlow(service, new SettingsUpdateState(settings), CheeseApp.Version), host);
+        new(Options, service is null ? Create(settings) : new UpdateFlow(service, settings.Updates.Bind(settings.Save), CheeseApp.Version), host);
 }
 
 /// <summary>
@@ -50,40 +50,4 @@ public sealed class AppUpdateHost(Func<Task<bool>> confirmDiscard, Action<bool> 
     public void Notify(string message) => notify(message);
 
     public Task OpenUrlAsync(string url) => openUrl(url);
-}
-
-/// <summary>The updater's state in <see cref="Settings"/>.</summary>
-public sealed class SettingsUpdateState(Settings settings) : IUpdateState
-{
-    public bool CheckForUpdates
-    {
-        get => settings.CheckForUpdates;
-        set => settings.CheckForUpdates = value;
-    }
-
-    public string? SkippedVersion
-    {
-        get => settings.SkippedVersion;
-        set => settings.SkippedVersion = value;
-    }
-
-    public string? PendingNotes
-    {
-        get => settings.PendingNotes;
-        set => settings.PendingNotes = value;
-    }
-
-    public string? PendingNotesVersion
-    {
-        get => settings.PendingNotesVersion;
-        set => settings.PendingNotesVersion = value;
-    }
-
-    public bool? NightlyBuilds
-    {
-        get => settings.NightlyBuilds;
-        set => settings.NightlyBuilds = value;
-    }
-
-    public void Save() => settings.Save();
 }

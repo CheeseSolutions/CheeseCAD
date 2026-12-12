@@ -1,4 +1,5 @@
 using Avalonia;
+using CheeseSolutions.Avalonia.Desktop;
 using CheeseSolutions.Platform;
 using Microsoft.Extensions.Logging;
 
@@ -75,13 +76,10 @@ internal static partial class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        var builder = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
-            // The app id (CheeseApp, from the SDK) is also the X11 WM_CLASS and the Wayland app_id, so desktops match
-            // windows to the desktop file (StartupWMClass) and show the right icon.
-            .With(new X11PlatformOptions { WmClass = CheeseApp.Id })
-            .With(new WaylandPlatformOptions { AppId = CheeseApp.Id });
-        // Native Wayland when a compositor is available, else X11/XWayland.
-        // CHEESECAD_X11=1 forces X11 (XWayland), e.g. to tell backend problems from ours.
-        return Environment.GetEnvironmentVariable("CHEESECAD_X11") is null ? builder.UseWaylandWithFallback() : builder;
+        // The app id (CheeseApp, from the SDK) is the X11 WM_CLASS and the Wayland app_id, so desktops match windows to
+        // the desktop file (StartupWMClass) and show the right icon. Native Wayland when a compositor is available,
+        // else X11/XWayland; CHEESECAD_X11=1 forces X11 (XWayland), e.g. to tell backend problems from ours.
+        return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
+            .UseCheeseDesktop(CheeseApp.Id, nativeWayland: Environment.GetEnvironmentVariable("CHEESECAD_X11") is null);
     }
 }
