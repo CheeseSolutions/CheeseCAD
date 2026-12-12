@@ -99,10 +99,13 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>The app icon: CheeseSolutions.Sdk renders it from packaging/icon/icon.svg and embeds it.</summary>
-    public static readonly Bitmap AppIcon = CheeseSolutions.Avalonia.AppIcon.Bitmap(typeof(MainWindow).Assembly.GetName().Name);
+    public static readonly Bitmap AppIcon = CheeseSolutions.Avalonia.AppIcon.Bitmap(typeof(MainWindow).Assembly);
+
+    private readonly DesktopEntryViewModel _menuEntry;
 
     public MainWindow(string? path)
     {
+        _menuEntry = new DesktopEntryViewModel(LauncherEntry.Info, typeof(MainWindow).Assembly, ShowMessage);
         _updates = AppUpdates.CreateBanner(_settings, new AppUpdateHost(ConfirmDiscard, PrepareRestart, ShowMessage,
             url => Launcher.LaunchUriAsync(new Uri(url))));
         _updates.PropertyChanged += (_, e) =>
@@ -148,6 +151,10 @@ public sealed class MainWindow : Window
             await WarnAboutMissingNativeLibraries();
             await AskToTrustScripts();
             await OfferRecovery();
+            if (LauncherEntry.ShouldHint(_menuEntry, _settings))
+            {
+                ShowMessage("Add CheeseCAD to your applications menu from Help ▸ Add to applications menu.");
+            }
             _updates.ShowWhatsNewIfUpdated();
             try
             {
@@ -381,6 +388,16 @@ public sealed class MainWindow : Window
             Items = { Filter("Faces", PickFilter.Faces), Filter("Edges", PickFilter.Edges), Filter("Vertices", PickFilter.Vertices) },
         };
         menu = "Help";
+        // Only an AppImage the launcher lacks offers it (CheeseSolutions.Avalonia DesktopEntryViewModel).
+        var addToMenu = Item("Add to _applications menu", () => _menuEntry.Register());
+        addToMenu.IsVisible = _menuEntry.CanRegister;
+        _menuEntry.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DesktopEntryViewModel.CanRegister))
+            {
+                addToMenu.IsVisible = _menuEntry.CanRegister;
+            }
+        };
         var help = new MenuItem
         {
             Header = "_Help",
@@ -388,6 +405,7 @@ public sealed class MainWindow : Window
             {
                 Item("_Keyboard shortcuts", () => _ = Dialogs.Shortcuts(this, _shortcuts), "F1"),
                 Item("Check for _updates", () => _ = CheckForUpdatesNow()),
+                addToMenu,
             },
         };
         return new Menu { Items = { file, edit, view, sketch, solid, inspect, select, help } };
