@@ -40,20 +40,34 @@ runs:
         { echo "CC=gcc-12"; echo "CXX=g++-12"; } >> "$GITHUB_ENV"
         if [ "${{ inputs.rid }}" = linux-arm64 ]; then echo "VCPKG_FORCE_SYSTEM_BINARIES=1" >> "$GITHUB_ENV"; fi
 
-    # The whole registry history: native/vcpkg.json pins a baseline and an OCCT version override.
+    # The whole registry history: native/vcpkg.json pins a baseline and an OCCT version override. vcpkg itself is
+    # checked out at that baseline too: its scripts are part of every package's ABI hash, so a newer vcpkg would make
+    # every cached package a miss (OCCT rebuilt in each job).
     - name: vcpkg
+      id: vcpkg
       shell: bash
       run: |
         git clone -q https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+        baseline=$(sed -n 's/.*"builtin-baseline": *"\([0-9a-f]*\)".*/\1/p' native/vcpkg.json)
+        [ -n "$baseline" ] || { echo "::error::no builtin-baseline in native/vcpkg.json"; exit 1; }
+        git -C "$VCPKG_ROOT" checkout -q "$baseline"
+        echo "commit=$baseline" >> "$GITHUB_OUTPUT"
         if [ "$RUNNER_OS" = Windows ]; then "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics; else "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics; fi
 
+    # vcpkg names each archive by its ABI hash, so the newest cache of this vcpkg is a safe start: only what changed is
+    # rebuilt. A cache entry is never overwritten, so a job that built packages saves a new one (below).
     - name: vcpkg binary cache
-      uses: actions/cache@v6
+      id: cache
+      uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/vcpkg-archives
-        key: vcpkg-${{ inputs.rid }}-${{ hashFiles('native/vcpkg.json', 'native/triplets/*.cmake') }}
-        # vcpkg names each archive by its ABI hash, so an older cache is a safe start: only what changed is rebuilt.
-        restore-keys: vcpkg-${{ inputs.rid }}-
+        key: vcpkg-${{ inputs.rid }}-${{ steps.vcpkg.outputs.commit }}-${{ hashFiles('native/vcpkg.json', 'native/triplets/*.cmake') }}
+        restore-keys: |
+          vcpkg-${{ inputs.rid }}-${{ steps.vcpkg.outputs.commit }}-
+    - name: Archives before the build
+      id: before
+      shell: bash
+      run: echo "count=$(find "$RUNNER_TEMP/vcpkg-archives" -type f | wc -l)" >> "$GITHUB_OUTPUT"
 
     - name: Build native shims
       shell: bash
@@ -64,3 +78,15 @@ runs:
           -DCMAKE_BUILD_TYPE=Release
         cmake --build native/build --config Release --parallel
         ls -la native/build/lib
+
+    - name: Archives after the build
+      id: after
+      shell: bash
+      run: echo "count=$(find "$RUNNER_TEMP/vcpkg-archives" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+    # Only when vcpkg built something: then the next job starts from it.
+    - name: Save the vcpkg binary cache
+      if: steps.after.outputs.count != steps.before.outputs.count
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-archives
+        key: vcpkg-${{ inputs.rid }}-${{ steps.vcpkg.outputs.commit }}-${{ hashFiles('native/vcpkg.json', 'native/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
