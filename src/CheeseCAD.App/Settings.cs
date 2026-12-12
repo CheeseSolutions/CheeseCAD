@@ -35,6 +35,9 @@ public sealed class Settings
     /// </summary>
     public UpdateSettings Updates { get; set; } = new();
 
+    /// <summary>An AppImage not in the applications menu said so once, on start (<see cref="LauncherEntry"/>).</summary>
+    public bool DesktopEntryHinted { get; set; }
+
     /// <summary>The main window's last size, position and maximized state (CheeseSolutions.Avalonia); null: the default size, centred.</summary>
     public WindowPlacement? Window { get; set; }
 
