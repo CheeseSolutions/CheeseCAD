@@ -22,7 +22,7 @@ jobs:
   ci:
     # Of the labels, only no-changelog changes what CI does.
     if: ${{ !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) || github.event.label.name == 'no-changelog' }}
-    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.17.0
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.18.0
     with:
       timeout-minutes: 60
       # xUnit v3 on Microsoft.Testing.Platform, one suite at a time: dotnet test ignores --minimum-expected-tests for
