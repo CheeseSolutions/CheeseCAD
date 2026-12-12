@@ -2,7 +2,7 @@
 
 CheeseCAD is C# (.NET 11) with two native C++23 shims over Open CASCADE (OCCT) and
 PlaneGCS in `native/`. The architecture and its
-decisions are in [ARCHITECTURE.md](ARCHITECTURE.md) and [adr/](adr/).
+decisions are in [architecture.md](architecture.md) and [adr/](adr/).
 
 Build settings and shared package versions come from `CheeseSolutions.Sdk` (`global.json` → `msbuild-sdks`; CheeseHub
 [`docs/guides/sdk.md`](https://github.com/CheeseSolutions/CheeseHub/blob/main/docs/guides/sdk.md)). It also renders the

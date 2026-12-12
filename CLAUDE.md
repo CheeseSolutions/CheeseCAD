@@ -81,8 +81,8 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
 ## Docs
 - `docs/usage.md`: every tool, shortcut and setting, as users see them.
 - `docs/development.md`: prerequisites per OS, building, packaging.
-- `docs/ARCHITECTURE.md` and `docs/adr/`: the design and the decisions behind it.
-- `docs/ROADMAP.md`: milestones and what is not done yet.
+- `docs/architecture.md` and `docs/adr/`: the design and the decisions behind it.
+- `work/roadmap.md`: milestones and what is not done yet.
 - `examples/`: scripted designs (PCB enclosure, constrained bracket).
 - `packaging/flatpak/*.yml.in`: the Flatpak template for the CheeseSolutions Flatpak repository (CheeseHub ADR 0021).
 - Suite migration status: `work/migrations/cheesecad.md` in CheeseHub.

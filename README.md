@@ -77,7 +77,7 @@ dotnet run --project src/CheeseCAD.App
 ```
 
 [docs/development.md](docs/development.md) has the per-OS prerequisites, packaging and details;
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) explain the design.
+[docs/architecture.md](docs/architecture.md) and [docs/adr/](docs/adr/) explain the design.
 
 ## Contributing
 PRs welcome. Sign off commits (`git commit -s`, DCO) and add a changelog fragment (`changes/unreleased/`). See
