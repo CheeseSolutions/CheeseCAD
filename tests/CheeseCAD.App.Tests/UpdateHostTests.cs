@@ -14,37 +14,8 @@ public sealed class UpdateHostTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private sealed class FakeUpdates : IUpdateService
-    {
-        public List<string> Calls { get; } = [];
-
-        public Exception? ApplyFails { get; set; }
-
-        public UpdateMode Mode => UpdateMode.InApp;
-
-        public Task<AvailableUpdate?> CheckAsync(CancellationToken ct = default)
-        {
-            Calls.Add("check");
-            return Task.FromResult<AvailableUpdate?>(new AvailableUpdate("99.0.0", "- New things", "https://example.invalid/99.0.0"));
-        }
-
-        public Task DownloadAsync(AvailableUpdate update, Action<int> progress, CancellationToken ct = default)
-        {
-            Calls.Add("download " + update.Version);
-            return Task.CompletedTask;
-        }
-
-        public void ApplyAndRestart(AvailableUpdate update)
-        {
-            if (ApplyFails is { } e)
-            {
-                throw e;
-            }
-            Calls.Add("restart " + update.Version);
-        }
-
-        public void ApplyOnExit(AvailableUpdate update) => Calls.Add("on-quit " + update.Version);
-    }
+    private static CannedUpdateService FakeUpdates() =>
+        new(latest: new AvailableUpdate("99.0.0", "- New things", "https://example.invalid/99.0.0"));
 
     /// <summary>The main window's side: the save prompt's answer, and what it was told.</summary>
     private sealed class FakeWindow
@@ -68,7 +39,7 @@ public sealed class UpdateHostTests : IDisposable
             });
     }
 
-    private async Task<UpdateBannerViewModel> Offered(FakeWindow window, FakeUpdates updates)
+    private async Task<UpdateBannerViewModel> Offered(FakeWindow window, CannedUpdateService updates)
     {
         var banner = AppUpdates.CreateBanner(Settings.Load(Path.Combine(_dir, "settings.json")), window.Host(), updates);
         await banner.CheckOnStartAsync();
@@ -79,7 +50,7 @@ public sealed class UpdateHostTests : IDisposable
     [Fact]
     public async Task Restart_now_asks_to_save_and_restarts()
     {
-        var updates = new FakeUpdates();
+        var updates = FakeUpdates();
         var window = new FakeWindow();
         var banner = await Offered(window, updates);
 
@@ -92,7 +63,7 @@ public sealed class UpdateHostTests : IDisposable
     [Fact]
     public async Task Cancelling_the_save_prompt_keeps_CheeseCAD_running()
     {
-        var updates = new FakeUpdates();
+        var updates = FakeUpdates();
         var window = new FakeWindow { SaveOrDiscard = false };
         var banner = await Offered(window, updates);
 
@@ -102,13 +73,14 @@ public sealed class UpdateHostTests : IDisposable
         Assert.DoesNotContain(updates.Calls, c => c.StartsWith("restart", StringComparison.Ordinal));
         // The update stays offered: "When I quit" still installs it.
         await banner.WhenIQuitCommand.ExecuteAsync();
-        Assert.Equal("on-quit 99.0.0", updates.Calls[^1]);
+        Assert.Equal("on-exit 99.0.0", updates.Calls[^1]);
     }
 
     [Fact]
     public async Task A_failed_restart_is_undone_and_reported()
     {
-        var updates = new FakeUpdates { ApplyFails = new IOException("locked") };
+        var updates = FakeUpdates();
+        updates.ApplyFails = new IOException("locked");
         var window = new FakeWindow();
         var banner = await Offered(window, updates);
 
