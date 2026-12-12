@@ -8,14 +8,10 @@ PackageName: CheeseCAD
 PackageUrl: https://github.com/CheeseSolutions/CheeseCAD
 License: GPL-3.0-or-later
 LicenseUrl: https://github.com/CheeseSolutions/CheeseCAD/blob/main/LICENSE
-ShortDescription: Parametric CAD for solid modelling and 3D printing, scriptable in C#
-Description: CheeseCAD models parts the way the big parametric CAD tools do. Constrained sketches, features on a timeline you can roll back and edit, and parameters that drive everything. A typed C# API builds and edits the same timeline, so a design can be drawn, written as code, or both. STEP and BREP import; STL, 3MF, STEP and BREP export.
+ShortDescription: '@SUMMARY@'
+Description: '@DESCRIPTION@'
 Moniker: cheesecad
-Tags:
-  - cad
-  - 3d
-  - 3d-printing
-  - parametric
+Tags: @TAGS@
 ReleaseNotesUrl: https://github.com/CheeseSolutions/CheeseCAD/releases/tag/v@VERSION@
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

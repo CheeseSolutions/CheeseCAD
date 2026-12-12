@@ -5,7 +5,8 @@ namespace CheeseCAD.App;
 
 /// <summary>
 /// The AppImage's applications-menu entry (CheeseSolutions.Avalonia <see cref="DesktopEntryViewModel"/>): an AppImage has
-/// no installer, so Help ▸ Add to applications menu writes the entry. Same text as packaging/linux's desktop file.
+/// no installer, so Help ▸ Add to applications menu writes the entry. Its text is the SDK's <see cref="CheeseApp"/>
+/// (the metainfo's and the desktop file's GenericName), the same as the packages'.
 /// </summary>
 public static class LauncherEntry
 {
@@ -13,10 +14,10 @@ public static class LauncherEntry
         CheeseApp.Id,
         CheeseApp.Id + ".desktop",
         CheeseApp.Name,
-        "Parametric CAD",
-        "Parametric solid modelling for 3D printing, with C# scripting",
-        "Graphics;3DGraphics;Engineering;",
-        "CAD;3D;STEP;STL;3MF;parametric;")
+        CheeseApp.GenericName,
+        CheeseApp.Summary,
+        CheeseApp.Categories,
+        CheeseApp.Keywords)
     {
         ExecArguments = "%f",
     };
