@@ -11,7 +11,7 @@ maintainer: Peter Lenkefi <lenkefi.peti@gmail.com>
 description: '@SUMMARY@
 
   @DESCRIPTION@'
-vendor: Peter Lenkefi
+vendor: CheeseSolutions contributors
 homepage: https://github.com/CheeseSolutions/CheeseCAD
 license: GPL-3.0-or-later
 contents:
