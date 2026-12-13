@@ -29,6 +29,8 @@ are linked dynamically or built into CheeseCAD's native shims, whose source is i
 | Microsoft.DiaSymReader 2.2.10 | MIT | https://github.com/dotnet/symreader |
 | Humanizer.Core 2.14.1 | MIT | https://github.com/Humanizr/Humanizer |
 | .NET runtime and libraries (including System.Composition, Microsoft.Extensions.DependencyModel, Microsoft.DotNet.PlatformAbstractions) | MIT | https://github.com/dotnet/runtime |
+| Velopack 1.2.161 | MIT | https://github.com/velopack/velopack |
+| Serilog 4.4.2 (with Serilog.Extensions.Logging 11.0.1, Serilog.Sinks.Async 2.2.0, Serilog.Sinks.File 8.0.0; in CheeseSolutions.Platform) | Apache-2.0 | https://github.com/serilog/serilog |
 
 ## Open CASCADE Technology (OCCT) 7.9.3
 
@@ -1775,3 +1777,38 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Velopack 1.2.161
+
+License: MIT. Source: https://github.com/velopack/velopack
+
+```
+Copyright © 2021 Caelan Sayler
+Copyright © 2024 Velopack Ltd.
+
+Permission is hereby granted,  free of charge,  to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to  use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+## Serilog 4.4.2 (with Serilog.Extensions.Logging 11.0.1, Serilog.Sinks.Async 2.2.0, Serilog.Sinks.File 8.0.0; in CheeseSolutions.Platform)
+
+License: Apache-2.0. Source: https://github.com/serilog/serilog
+
+Copyright © Serilog Contributors
+
+Apache-2.0 text: see oneTBB above.
