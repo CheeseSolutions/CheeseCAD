@@ -1,12 +1,15 @@
 # CheeseCAD
 
+@.claude/suite.md
+
 A free, local-first, Fusion-style parametric CAD for solid modelling (3D-printed parts, PCB enclosures). C# on .NET 11
 with Avalonia 12 (code-only UI, no XAML) and its own OpenGL viewport (Silk.NET); Open CASCADE (OCCT) is the geometry
 kernel and FreeCAD's PlaneGCS the sketch solver, both behind native C++23 shims; Roslyn runs the C# scripting.
 Platforms: Linux (X11 and Wayland), Windows and macOS (built in CI with vcpkg, not tried by hand yet).
 
-This app follows the [CheeseHub](https://github.com/CheeseSolutions/CheeseHub) standards; the `cheesehub` plugin is
-enabled in `.claude/settings.json` (skills such as `write-changelog-fragment` and `design-icon`).
+The suite's rules for working here (git and GitHub, the checks before pushing, CI, releases) are in
+`.claude/suite.md`, imported above; the `cheesehub` plugin brings skills such as `write-changelog-fragment` and
+`design-icon`.
 
 ## Commands
 
@@ -74,9 +77,6 @@ Rendering → Kernel; App → Model, Scripting, Rendering; Cli → Model, Script
 - **Dev hooks (env vars):** `CHEESECAD_X11=1` forces X11; `CHEESECAD_VIEW="yaw,pitch"` sets the camera for
   screenshots; `CHEESECAD_GL_DEBUG` logs GL errors; `CHEESECAD_SKETCH`, `CHEESECAD_TOOL`, `CHEESECAD_EDIT`,
   `CHEESECAD_CLICKS` and `CHEESECAD_SPIN` drive the UI automatically (`MainWindow.SimulateClicks`, `DevInput`).
-- **Commits** need a DCO sign-off (`git commit -s`). User-visible changes get a changelog fragment in
-  `changes/unreleased/` (`write-changelog-fragment` skill). PRs are squash-merged; CI (`ci / …` from CheeseHub's
-  `app-ci.yml`, and `dco`) must be green.
 
 ## Docs
 - `docs/usage.md`: every tool, shortcut and setting, as users see them.
