@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.5.0] - 2026-12-14
+
+### Added
+- Parameters can be renamed (double-click the name; every expression that uses it follows) and deleted when nothing uses them.
+
+### Changed
+- Browser: an eye icon shows and hides bodies and sketches (hidden ones are dimmed), and a sketch's degrees of freedom are shown faint and italic, apart from its name.
+
+### Fixed
+- Extrude and revolve offer the profiles of a sketch another feature already uses, when it's shown: one sketch can feed several features again.
+- Ribbon: the INSPECT tab no longer draws over SOLID (and takes its clicks) after start-up.
+- Sketches solve the same way every time: an under-constrained sketch could come out slightly different depending on what was solved before it, changing the model between rebuilds.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
