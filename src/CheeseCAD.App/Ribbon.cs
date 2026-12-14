@@ -21,7 +21,7 @@ public sealed class Ribbon : UserControl
     private static IBrush GroupCaption => AppTheme.Brush(ThemeKeys.TextMuted);
 
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
-    private readonly TabStack _content = new();
+    private readonly TabDeck _content = new();
     private readonly ScrollViewer _scroller;
     private readonly List<(string Name, Button Header, Control Content)> _tabs = [];
     private string? _selected;
@@ -35,8 +35,8 @@ public sealed class Ribbon : UserControl
         });
         // Never shown: the tallest building blocks a tab can use, so every tab (and the
         // ribbon outside sketch mode) is as tall as the SKETCH tab.
-        _content.Children.Add(Group(" ", Split(" ", [new Variant("line", " ", " ", () => { })]).Control));
-        _content.Children.Add(SmallGroup(" ", Small("line", " "), Small("line", " ")));
+        _content.Add(Group(" ", Split(" ", [new Variant("line", " ", " ", () => { })]).Control));
+        _content.Add(SmallGroup(" ", Small("line", " "), Small("line", " ")));
         _content.Show(null);
         var top = new DockPanel { Children = { quickAccess, _tabStrip }, Margin = new Thickness(4, 2, 4, 0) };
         DockPanel.SetDock(quickAccess, Dock.Left);
@@ -53,7 +53,7 @@ public sealed class Ribbon : UserControl
 
     public void AddTab(string name, Control content, bool visible = true)
     {
-        _content.Children.Add(content);
+        _content.Add(content);
         var header = new Button
         {
             Content = name,
@@ -86,7 +86,7 @@ public sealed class Ribbon : UserControl
     public void SetTabContent(string name, Control content)
     {
         var i = _tabs.FindIndex(t => t.Name == name);
-        _content.Children[_content.Children.IndexOf(_tabs[i].Content)] = content;
+        _content.Replace(_tabs[i].Content, content);
         _tabs[i] = _tabs[i] with { Content = content };
         if (_selected == name)
         {
@@ -114,20 +114,39 @@ public sealed class Ribbon : UserControl
     /// the viewport under it) keeps its height when switching tabs or entering a sketch. Hidden tabs stay in
     /// layout, transparent and not hit-testable; the width is the shown tab's.
     /// </summary>
-    private sealed class TabStack : Panel
+    public sealed class TabDeck : Panel
     {
         private Control? _shown;
+
+        /// <summary>Adds a tab's content, hidden unless it's the one shown.</summary>
+        public void Add(Control content)
+        {
+            Children.Add(content);
+            Apply(content);
+        }
+
+        /// <summary>Puts <paramref name="content"/> where <paramref name="old"/> was, hidden unless it's shown.</summary>
+        public void Replace(Control old, Control content)
+        {
+            Children[Children.IndexOf(old)] = content;
+            Apply(content);
+        }
 
         public void Show(Control? content)
         {
             _shown = content;
             foreach (var child in Children)
             {
-                var on = child == content;
-                child.Opacity = on ? 1 : 0;
-                child.IsHitTestVisible = on;
+                Apply(child);
             }
             InvalidateMeasure();
+        }
+
+        private void Apply(Control child)
+        {
+            var on = child == _shown;
+            child.Opacity = on ? 1 : 0;
+            child.IsHitTestVisible = on;
         }
 
         protected override Size MeasureOverride(Size availableSize)
