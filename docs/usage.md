@@ -57,7 +57,8 @@ Colours: blue geometry can still move, white is fully constrained, orange dashed
 is construction. Drawing infers coincidence (snapping to points), point-on-curve
 (curves and the X/Y axes; where two of them cross, a ringed cross shows and the
 point goes on both) and horizontal/vertical; a change that would over-constrain the sketch is refused
-with a message.
+with a message. A redundant constraint (one the others already imply) is framed in orange
+and named in the status line, e.g. `distance treeInner (c64)`: delete it.
 
 Solid features: **Solid ▸ Extrude (E), Revolve, Hole (Shift+H), Fillet
 (Shift+F), Chamfer, Shell, Combine, Linear/Circular pattern, Mirror, Offset
@@ -92,7 +93,8 @@ The measurements are drawn in the view too (distance line with its X/Y/Z legs,
 diameters, the bounding box).
 
 Browser: the eye shows or hides bodies and sketches (sketches a feature uses start
-hidden; hidden items are dimmed); double-click a body or right-click either to rename it.
+hidden; hidden items are dimmed); double-click a name (or right-click ▸ Rename) to rename it,
+and double-click a sketch's icon (or right-click ▸ Edit, or double-click it in the timeline) to edit it.
 After a sketch's name, faint, its status: the degrees of freedom left, or ✓ when fully
 constrained.
 
