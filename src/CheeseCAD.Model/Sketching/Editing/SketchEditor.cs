@@ -1474,7 +1474,7 @@ public sealed partial class SketchEditor
         {
             var i = constraints.FindIndex(c => c.Id == constraintId);
             constraints[i] = dimension with { Value = text };
-        });
+        }, changed: new HashSet<string>(StringComparer.Ordinal) { constraintId });
     }
 
     /// <summary>Deletes the selected entities (with their constraints) and constraints.</summary>
@@ -1566,19 +1566,32 @@ public sealed partial class SketchEditor
     /// commits it as one transaction unless it over-constrains the sketch.
     /// </summary>
     /// <param name="parameter">A document parameter the change introduces (name, expression).</param>
-    private bool Change(string name, Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> build, (string Name, string Expression)? parameter = null)
+    /// <param name="changed">Dimensions whose value the change edits: the solve moves as little as it can (see <see cref="SolveSettled"/>).</param>
+    private bool Change(
+        string name,
+        Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> build,
+        (string Name, string Expression)? parameter = null,
+        IReadOnlySet<string>? changed = null)
     {
         var feature = Feature;
         var entities = feature.Entities.ToList();
         var constraints = feature.Constraints.ToList();
         build(feature, entities, constraints);
         SketchSolution solution;
+        ParameterValues values;
         try
         {
-            var values = parameter is { } added
+            values = parameter is { } added
                 ? ParameterEvaluator.Evaluate([.. _document.Parameters, new Parameter { Name = added.Name, Expression = added.Expression }])
                 : _parameters();
-            solution = SketchSolver.Solve(entities, constraints, values);
+            // Start the entities the change left alone from the geometry as shown: stored
+            // positions can lag behind it (a parameter edited outside the sketch, or a file
+            // saved by an older version).
+            var untouched = feature.Entities.ToHashSet();
+            var start = entities
+                .Select(e => untouched.Contains(e) && !IsParametric(e) && Solution.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e)
+                .ToList();
+            solution = SolveSettled(start, constraints, values, changed);
         }
         catch (Exception e) when (e is ModelException or ExpressionException)
         {
@@ -1616,7 +1629,7 @@ public sealed partial class SketchEditor
             var f = Feature;
             f.Entities = entities;
             f.Constraints = constraints;
-            StoreMoved(f, before, solution);
+            StoreMoved(f, before, solution, values);
         });
         Message = solution.Redundant.Count > 0 ? $"Note: redundant constraints {string.Join(", ", solution.Redundant)}." : null;
         Refresh();
@@ -1645,22 +1658,81 @@ public sealed partial class SketchEditor
 
     private void CommitSolution(string name, SketchSolution solution)
     {
-        var before = Feature.Solve(_parameters());
-        _commit(name, () => StoreMoved(Feature, before, solution));
+        var values = _parameters();
+        var before = Feature.Solve(values);
+        _commit(name, () => StoreMoved(Feature, before, solution, values));
         Refresh();
     }
 
     /// <summary>
-    /// Stores solved positions for entities the solver moved, so the sketch stays where
-    /// the user sees it. Untouched entities keep their (possibly parametric) expressions.
+    /// Stores solved positions for entities the solver moved, and for plain-number entities
+    /// whose stored position lags behind the solution, so the sketch stays where the user
+    /// sees it. Untouched parametric entities keep their expressions.
     /// </summary>
-    private static void StoreMoved(SketchFeature feature, SketchSolution before, SketchSolution after)
+    private static void StoreMoved(SketchFeature feature, SketchSolution before, SketchSolution after, ParameterValues values)
     {
-        var moved = after.Curves
-            .Where(kv => !before.Curves.TryGetValue(kv.Key, out var old) || !Same(old, kv.Value))
-            .Select(kv => kv.Key)
+        var moved = feature.Entities
+            .Where(e => after.Curves.TryGetValue(e.Id, out var solved)
+                && (!before.Curves.TryGetValue(e.Id, out var old) || !Same(old, solved) || (!IsParametric(e) && !Same(e.Evaluate(values), solved))))
+            .Select(e => e.Id)
             .ToHashSet(StringComparer.Ordinal);
         feature.ApplySolution(after, moved);
+    }
+
+    private static bool IsParametric(SketchEntity entity) => entity switch
+    {
+        SketchPoint p => p.Position.Dependencies.Any(),
+        SketchLine l => l.Start.Dependencies.Concat(l.End.Dependencies).Any(),
+        SketchCircle c => c.Center.Dependencies.Concat(c.Radius.Dependencies).Any(),
+        SketchArc a => a.Center.Dependencies.Concat(a.Radius.Dependencies).Concat(a.StartAngle.Dependencies).Concat(a.EndAngle.Dependencies).Any(),
+        _ => true,
+    };
+
+    /// <summary>
+    /// Solves after dimension values changed (<paramref name="changed"/>, by constraint id),
+    /// moving as little as the constraints allow. First only the newest entity each changed
+    /// dimension measures may move: an offset copy follows its distance and the original
+    /// stays put. Failing that, every point is pulled towards where it is, and last comes a
+    /// plain solve. Without <paramref name="changed"/> it is a plain solve.
+    /// </summary>
+    private static SketchSolution SolveSettled(
+        IReadOnlyList<SketchEntity> entities,
+        IReadOnlyList<SketchConstraint> constraints,
+        ParameterValues values,
+        IReadOnlySet<string>? changed)
+    {
+        if (changed is null || changed.Count == 0)
+        {
+            return SketchSolver.Solve(entities, constraints, values);
+        }
+        var order = entities.Select((e, i) => (e.Id, i)).ToDictionary(x => x.Id, x => x.i, StringComparer.Ordinal);
+        var free = constraints
+            .Where(c => changed.Contains(c.Id))
+            .Select(c => References(c).Select(EntityOf).Where(order.ContainsKey).MaxBy(id => order[id]))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var attempts = new List<SolveSettle>();
+        if (free.Count > 0)
+        {
+            attempts.Add(new SolveSettle(Hold: order.Keys.Where(id => !free.Contains(id)).ToHashSet(StringComparer.Ordinal)));
+        }
+        attempts.Add(new SolveSettle(Stay: true));
+        foreach (var settle in attempts)
+        {
+            var settled = SketchSolver.Solve(entities, constraints, values, settle: settle);
+            if (settled.Status != Sketch.SolveStatus.Success)
+            {
+                continue;
+            }
+            // Solve again from there for the real diagnostics (freedom, conflicts); it starts solved, so nothing moves.
+            var at = entities.Select(e => settled.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e).ToList();
+            var solution = SketchSolver.Solve(at, constraints, values);
+            if (solution.Succeeded)
+            {
+                return solution;
+            }
+        }
+        return SketchSolver.Solve(entities, constraints, values);
     }
 
     private static bool Same(SketchCurve a, SketchCurve b)

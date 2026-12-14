@@ -746,14 +746,31 @@ public sealed partial class SketchEditor
             Changed?.Invoke();
             return false;
         }
-        var solution = SketchSolver.Solve(Feature.Entities, Feature.Constraints, values);
+        // The dimensions that use the parameter, directly or through other parameters.
+        var affected = new HashSet<string>(StringComparer.Ordinal) { name };
+        while (_document.Parameters.FirstOrDefault(p => !affected.Contains(p.Name) && p.Expression.Dependencies.Overlaps(affected)) is { } dependent)
+        {
+            affected.Add(dependent.Name);
+        }
+        var changed = Feature.Constraints.OfType<SketchDimension>()
+            .Where(d => d.Value.Dependencies.Overlaps(affected))
+            .Select(d => d.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        // Start from the geometry as shown; parametric entities start where the new values put them.
+        var start = Feature.Entities.Select(e => !IsParametric(e) && Solution.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e).ToList();
+        var solution = SolveSettled(start, Feature.Constraints, values, changed);
         if (!solution.Succeeded)
         {
             Message = $"{name} = {text}: the sketch can't be solved that way.";
             Changed?.Invoke();
             return false;
         }
-        _commit($"{name} = {text}", () => _document.SetParameter(name, text));
+        var before = Solution;
+        _commit($"{name} = {text}", () =>
+        {
+            _document.SetParameter(name, text);
+            StoreMoved(Feature, before, solution, values);
+        });
         Message = null;
         Refresh();
         return true;

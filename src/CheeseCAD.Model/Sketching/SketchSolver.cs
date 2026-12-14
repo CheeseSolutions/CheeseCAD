@@ -33,6 +33,14 @@ public sealed record SketchSolution(
 }
 
 /// <summary>
+/// Asks the solver to keep geometry where it starts. Diagnostics (freedom, conflicts) of
+/// such a solve are not meaningful: solve again from its result to get them.
+/// </summary>
+/// <param name="Hold">Entities whose points are fixed where they start.</param>
+/// <param name="Stay">Pull every other point towards where it starts, so the solution is the nearest one.</param>
+public sealed record SolveSettle(IReadOnlySet<string>? Hold = null, bool Stay = false);
+
+/// <summary>
 /// Turns sketch entities and constraints into a PlaneGCS system, solves it and reads the
 /// geometry back. Points joined by coincident (or concentric) constraints become a
 /// single solver point, which keeps the system small and well conditioned.
@@ -48,14 +56,16 @@ public static class SketchSolver
     /// (by point reference): that's a drag, the solver moves the sketch on from where it
     /// is until those points are as close to their targets as the constraints allow. With
     /// <paramref name="pin"/> the moved points are held exactly where they were put
-    /// (fails if constraints don't allow it).
+    /// (fails if constraints don't allow it). <paramref name="settle"/> asks the solver to
+    /// move as little as it can instead (see <see cref="SolveSettle"/>).
     /// </summary>
     public static SketchSolution Solve(
         IReadOnlyList<SketchEntity> entities,
         IReadOnlyList<SketchConstraint> constraints,
         ParameterValues parameters,
         IReadOnlyDictionary<string, Vec2>? moved = null,
-        bool pin = false)
+        bool pin = false,
+        SolveSettle? settle = null)
     {
         var start = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
         var byId = new Dictionary<string, SketchEntity>(StringComparer.Ordinal);
@@ -78,7 +88,7 @@ public static class SketchSolver
         {
             return new SketchSolution(start, SolveStatus.Success, null, [], []);
         }
-        using var builder = new Builder(start, parameters);
+        using var builder = new Builder(start, parameters, settle);
         return builder.Run(constraints, moved, pin);
     }
 
@@ -94,12 +104,14 @@ public static class SketchSolver
         private readonly Dictionary<string, SolverLine> _lines = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SolverCircle> _circles = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SolverArc> _arcs = new(StringComparer.Ordinal);
+        private readonly SolveSettle? _settle;
         private string _current = "";
 
-        public Builder(Dictionary<string, SketchCurve> start, ParameterValues parameters)
+        public Builder(Dictionary<string, SketchCurve> start, ParameterValues parameters, SolveSettle? settle)
         {
             _start = start;
             _parameters = parameters;
+            _settle = settle;
         }
 
         public void Dispose() => _system.Dispose();
@@ -261,7 +273,12 @@ public static class SketchSolver
                     var members = _parent.Keys.Where(k => Find(k) == root).ToList();
                     var draggedMember = members.FirstOrDefault(m => moved?.ContainsKey(m) == true);
                     var position = _position[draggedMember ?? root];
-                    _points[root] = _system.AddPoint(position.X, position.Y, isFixed: root == Origin || (pin && draggedMember is not null));
+                    var held = _settle?.Hold is { } hold && members.Any(m => hold.Contains(m.Split('.')[0]));
+                    var point = _points[root] = _system.AddPoint(position.X, position.Y, isFixed: root == Origin || held || (pin && draggedMember is not null));
+                    if (_settle is { Stay: true } && !held && root != Origin)
+                    {
+                        _system.Pull(point, _system.AddPoint(position.X, position.Y, isFixed: true));
+                    }
                 }
             }
             var o = _points[Find(Origin)];
