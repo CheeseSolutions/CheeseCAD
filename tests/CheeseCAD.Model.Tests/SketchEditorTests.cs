@@ -134,7 +134,7 @@ public sealed class SketchEditorTests
         editor.SelectCandidate(Curve("e3"), additive: false);
         var top = editor.AddDimension();
         Assert.NotNull(top);   // equal to the bottom: redundant, but consistent
-        Assert.Contains("redundant", editor.Message);
+        Assert.NotEmpty(editor.Solution.Redundant);
         Assert.False(editor.SetDimension(top!, "20"));
         Assert.Contains("over-constrain", editor.Message);
 

@@ -5,6 +5,7 @@ using CheeseCAD.Model.Export;
 using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Regeneration;
+using CheeseCAD.Model.Sketching;
 
 namespace CheeseCAD.Cli;
 
@@ -186,7 +187,7 @@ internal static class Program
             {
                 var name = document.Root.Find(sketch.FeatureId)?.Name ?? sketch.FeatureId;
                 var dof = sketch.Solution!.DegreesOfFreedom!.Value;
-                var redundant = sketch.Solution.Redundant.Count > 0 ? $", redundant: {string.Join(", ", sketch.Solution.Redundant)}" : "";
+                var redundant = sketch.Solution.Redundant.Count > 0 ? $", redundant: {SketchConstraint.Describe((document.Root.Find(sketch.FeatureId) as SketchFeature)?.Constraints ?? [], sketch.Solution.Redundant)}" : "";
                 Console.WriteLine($"  {name,-14} {(dof == 0 ? "fully constrained" : $"{dof} degrees of freedom")}{redundant}");
             }
         }

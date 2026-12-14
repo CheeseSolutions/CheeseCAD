@@ -58,7 +58,7 @@ public sealed class SketchFeature : Feature
         var solution = Solve(context.Parameters);
         if (solution.Conflicting.Count > 0)
         {
-            throw new ModelException($"Sketch is over-constrained: {string.Join(", ", solution.Conflicting)} conflict.");
+            throw new ModelException($"Sketch is over-constrained: {SketchConstraint.Describe(Constraints, solution.Conflicting)} conflict.");
         }
         if (solution.Status != Sketch.SolveStatus.Success)
         {
@@ -66,7 +66,7 @@ public sealed class SketchFeature : Feature
         }
         if (solution.Redundant.Count > 0)
         {
-            context.Warn($"Redundant constraints: {string.Join(", ", solution.Redundant)}.");
+            context.Warn($"Redundant constraints (implied by others; delete them): {SketchConstraint.Describe(Constraints, solution.Redundant)}.");
         }
 
         var ids = ImmutableArray.CreateBuilder<string>();

@@ -795,13 +795,17 @@ public sealed class SketchMode : IViewportTool, IDisposable
             Ribbon.SetActive(_projectButton, _projecting);
         }
         var solution = Editor.Solution;
-        var state = solution.Conflicting.Count > 0 ? $"over-constrained ({string.Join(", ", solution.Conflicting)})"
+        var state = solution.Conflicting.Count > 0 ? $"over-constrained: {SketchConstraint.Describe(Editor.Feature.Constraints, solution.Conflicting)} (red)"
             : solution.DegreesOfFreedom switch
             {
                 null => "no constraints",
                 0 => "fully constrained",
                 var n => $"{n} DOF",
             };
+        if (solution.Conflicting.Count == 0 && solution.Redundant.Count > 0)
+        {
+            state += $" · redundant: {SketchConstraint.Describe(Editor.Feature.Constraints, solution.Redundant)} (orange; delete them)";
+        }
         var name = Editor.Feature.Name;
         var selection = Editor.Selection.Count > 0 ? $" · {Editor.Selection.Count} selected" : "";
         var hover = Editor.Candidates.Count > 1 ? $" · {Editor.CandidateIndex % Editor.Candidates.Count + 1}/{Editor.Candidates.Count} under cursor (Tab)" : "";
@@ -815,7 +819,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             _ => Viewport.DrawCursor,
         };
         SyncInputs();
-        _status.Foreground = solution.Conflicting.Count > 0 ? AppTheme.Brush(ThemeKeys.Danger) : AppTheme.Brush(ThemeKeys.Text);
+        _status.Foreground = AppTheme.Brush(solution.Conflicting.Count > 0 ? ThemeKeys.Danger : solution.Redundant.Count > 0 ? ThemeKeys.Warning : ThemeKeys.Text);
         _overlay.InvalidateVisual();
     }
 
@@ -966,7 +970,10 @@ public sealed class SketchOverlay : Control
 
         foreach (var annotation in editor.Annotations(pixel))
         {
-            DrawAnnotation(context, mode, annotation, hovered == annotation.Item, selection.Contains(annotation.Item));
+            var flag = solution.Conflicting.Contains(annotation.Item.Ref) ? AppTheme.Brush(ThemeKeys.Danger)
+                : solution.Redundant.Contains(annotation.Item.Ref) ? AppTheme.Brush(ThemeKeys.Warning)
+                : null;
+            DrawAnnotation(context, mode, annotation, hovered == annotation.Item, selection.Contains(annotation.Item), flag);
         }
         if (editor.DimensionPreview is { } pending)
         {
@@ -1026,9 +1033,10 @@ public sealed class SketchOverlay : Control
         }
     }
 
-    private static void DrawAnnotation(DrawingContext context, SketchMode mode, Annotation annotation, bool hovered, bool selected)
+    /// <param name="flag">Colour of a redundant or conflicting constraint (framed, so it stands out); null for a sound one.</param>
+    private static void DrawAnnotation(DrawingContext context, SketchMode mode, Annotation annotation, bool hovered, bool selected, IBrush? flag = null)
     {
-        var brush = selected ? SelectedBrush : hovered ? HoverBrush : DimensionBrush;
+        var brush = selected ? SelectedBrush : hovered ? HoverBrush : flag ?? DimensionBrush;
         var thin = new Pen(brush, 0.8);
         foreach (var (p, q) in annotation.Extensions)
         {
@@ -1071,7 +1079,7 @@ public sealed class SketchOverlay : Control
         }
         if (mode.ToScreen(annotation.Anchor) is { } at)
         {
-            DrawLabel(context, at, annotation.Text, brush, annotation.IsDimension ? 12 : 10, framed: !annotation.IsDimension || hovered || selected);
+            DrawLabel(context, at, annotation.Text, brush, annotation.IsDimension ? 12 : 10, framed: !annotation.IsDimension || hovered || selected || flag is not null);
         }
     }
 

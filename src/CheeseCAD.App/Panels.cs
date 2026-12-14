@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Expressions;
@@ -84,6 +85,34 @@ public sealed class BrowserPanel : UserControl
     public void Update(DesignSession session)
     {
         _session = session;
+        // Clearing the rows can end an in-place rename (its box loses focus), which updates again:
+        // run that after this one instead of inside it, or the rows are added twice.
+        if (_updating)
+        {
+            _updateAgain = true;
+            return;
+        }
+        _updating = true;
+        try
+        {
+            do
+            {
+                _updateAgain = false;
+                Rebuild(_session);
+            }
+            while (_updateAgain);
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private bool _updating;
+    private bool _updateAgain;
+
+    private void Rebuild(DesignSession session)
+    {
         _content.Children.Clear();
         _content.Children.Add(Ui.Header("Bodies"));
         for (var i = 0; i < session.Bodies.Count; i++)
@@ -108,9 +137,9 @@ public sealed class BrowserPanel : UserControl
                     VisibilityChanged?.Invoke();
                 },
                 name => BodyRenamed?.Invoke(id, name),
-                $"{body.Id} · {Ui.Mm(body.Shape.Volume)} mm³ · {body.Faces.Count} faces\nClick: select · double-click or right-click: rename",
+                $"{body.Id} · {Ui.Mm(body.Shape.Volume)} mm³ · {body.Faces.Count} faces\nClick: select · double-click: rename",
                 click: () => BodyClicked?.Invoke(index),
-                doubleClick: null);
+                edit: null);
             _content.Children.Add(row);
         }
         if (session.Bodies.Count == 0)
@@ -144,9 +173,9 @@ public sealed class BrowserPanel : UserControl
                         VisibilityChanged?.Invoke();
                     },
                     name => SketchRenamed?.Invoke(id, name),
-                    $"{(status.Length == 0 ? "" : status == "✓" ? "Fully constrained · " : status + " · ")}Double-click: edit · right-click: rename",
+                    $"{(status.Length == 0 ? "" : status == "✓" ? "Fully constrained · " : status + " · ")}Double-click the name: rename · the icon: edit",
                     click: null,
-                    doubleClick: () => SketchEditRequested?.Invoke(id),
+                    edit: () => SketchEditRequested?.Invoke(id),
                     suffix: status));
             }
             var planes = session.Document.Root.Features.Where(f => result.State.Planes.ContainsKey(f.Id)).ToList();
@@ -162,11 +191,11 @@ public sealed class BrowserPanel : UserControl
     }
 
     /// <summary>
-    /// A browser row: visibility eye, icon, name and a faint status after it (renamed in place:
-    /// double-click when there's no other double-click action, or the context menu's Rename).
+    /// A browser row: visibility eye, icon, name and a faint status after it. Double-clicking the
+    /// name renames it in place (as does the context menu's Rename); double-clicking the icon edits.
     /// </summary>
     private StackPanel Row(string icon, string name, bool shown, Action<bool> setShown, Action<string> rename, string tip,
-        Action? click, Action? doubleClick, string suffix = "")
+        Action? click, Action? edit, string suffix = "")
     {
         void Toggle()
         {
@@ -227,7 +256,20 @@ public sealed class BrowserPanel : UserControl
 
         void StartRename()
         {
-            var box = new TextBox { Text = name, MinWidth = 140, FontSize = 12, Padding = new Thickness(4, 1) };
+            // Fluent's TextBox is 32 px tall with its text at the top: size it to the row instead.
+            var box = new TextBox
+            {
+                Text = name,
+                MinWidth = 140,
+                MinHeight = 0,
+                FontSize = 12,
+                Padding = new Thickness(4, 2),
+                Margin = new Thickness(2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap,
+                AcceptsReturn = false,
+            };
             var done = false;
             void Finish(bool keep)
             {
@@ -254,7 +296,22 @@ public sealed class BrowserPanel : UserControl
                     e.Handled = true;
                 }
             };
-            box.LostFocus += (_, _) => Finish(true);
+            // Commit when focus really goes elsewhere. Decide after the event: the press that
+            // started the rename (a double-click) can still move focus once, right after it opens.
+            var opened = DateTime.UtcNow;
+            box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (done || box.IsFocused)
+                {
+                    return;
+                }
+                if (box.IsAttachedToVisualTree() && DateTime.UtcNow - opened < TimeSpan.FromMilliseconds(500))
+                {
+                    box.Focus();
+                    return;
+                }
+                Finish(true);
+            });
             row.Children[row.Children.IndexOf(label)] = box;
             Dispatcher.UIThread.Post(() =>
             {
@@ -276,22 +333,20 @@ public sealed class BrowserPanel : UserControl
         }
         label.DoubleTapped += (_, e) =>
         {
-            if (doubleClick is not null)
-            {
-                doubleClick();
-            }
-            else
-            {
-                StartRename();
-            }
+            StartRename();
             e.Handled = true;
         };
         var menu = new ContextMenu();
-        if (doubleClick is not null)
+        if (edit is not null)
         {
-            var edit = new MenuItem { Header = "Edit" };
-            edit.Click += (_, _) => doubleClick();
-            menu.Items.Add(edit);
+            image.DoubleTapped += (_, e) =>
+            {
+                edit();
+                e.Handled = true;
+            };
+            var editItem = new MenuItem { Header = "Edit" };
+            editItem.Click += (_, _) => edit();
+            menu.Items.Add(editItem);
         }
         var renameItem = new MenuItem { Header = "Rename" };
         renameItem.Click += (_, _) => StartRename();

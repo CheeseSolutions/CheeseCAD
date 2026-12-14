@@ -1627,7 +1627,7 @@ public sealed partial class SketchEditor
         }
         if (solution.Conflicting.Count > 0)
         {
-            Message = $"{name}: that would over-constrain the sketch (conflicts: {string.Join(", ", solution.Conflicting)}).";
+            Message = $"{name}: that would over-constrain the sketch (conflicts: {SketchConstraint.Describe(constraints, solution.Conflicting)}).";
             Changed?.Invoke();
             return false;
         }
@@ -1657,7 +1657,8 @@ public sealed partial class SketchEditor
             f.Constraints = constraints;
             StoreMoved(f, before, solution, values);
         });
-        Message = solution.Redundant.Count > 0 ? $"Note: redundant constraints {string.Join(", ", solution.Redundant)}." : null;
+        // Redundant constraints are shown by the sketch's status and colour, not as a one-off note.
+        Message = null;
         Refresh();
         return true;
     }
@@ -1794,6 +1795,11 @@ public sealed partial class SketchEditor
                 continue;
             }
             var (glyph, hosts) = Glyph(constraint);
+            if (constraint is CoincidentConstraint coincident && (Solution.Redundant.Contains(constraint.Id) || Solution.Conflicting.Contains(constraint.Id)))
+            {
+                // Coincidences have no glyph (the points meet); a flagged one needs one to be found and deleted.
+                (glyph, hosts) = ("C", [coincident.A]);
+            }
             foreach (var host in hosts)
             {
                 if (GlyphSpot(host, pixel, glyphCount) is { } spot)

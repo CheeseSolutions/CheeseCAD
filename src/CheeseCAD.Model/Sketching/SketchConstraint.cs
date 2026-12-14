@@ -34,6 +34,21 @@ public abstract record SketchConstraint
 {
     /// <summary>Unique within the sketch, e.g. <c>c4</c>. Used in conflict reports.</summary>
     public required string Id { get; init; }
+
+    /// <summary>What a person would call it in a message: <c>distance treeInner (c64)</c>, <c>parallel (c3)</c>.</summary>
+    public string Describe()
+    {
+        var kind = GetType().Name.Replace("Constraint", "").Replace("Dimension", "");
+        kind = string.Concat(kind.Select((ch, i) => i > 0 && char.IsUpper(ch) ? " " + char.ToLowerInvariant(ch) : char.ToLowerInvariant(ch).ToString()));
+        return this is SketchDimension d ? $"{kind} {d.Value.Text} ({Id})" : $"{kind} ({Id})";
+    }
+
+    /// <summary>The constraints <paramref name="ids"/> of <paramref name="constraints"/>, described and joined for a message.</summary>
+    public static string Describe(IEnumerable<SketchConstraint> constraints, IEnumerable<string> ids)
+    {
+        var byId = constraints.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        return string.Join(", ", ids.Select(id => byId.TryGetValue(id, out var c) ? c.Describe() : id));
+    }
 }
 
 /// <summary>A constraint with a value (a dimension), which can be an expression over parameters.</summary>

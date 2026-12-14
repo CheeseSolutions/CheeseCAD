@@ -120,6 +120,7 @@ public sealed class SketchConstraintTests
         var status = result.Features.Single(f => f.FeatureId == sketch.Id);
         Assert.Equal(FeatureState.Warning, status.State);
         Assert.Contains("Redundant", status.Message);
+        Assert.Contains($"parallel ({parallel.Id})", status.Message);
         Assert.Single(result.State.Bodies);
     }
 
