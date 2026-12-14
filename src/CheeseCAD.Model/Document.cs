@@ -54,6 +54,76 @@ public sealed class Document
         return parameter;
     }
 
+    /// <summary>
+    /// Renames a parameter and every reference to it: in other parameters, features, sketch
+    /// dimensions and script inputs. Scripted designs and command lines that set it by name
+    /// aren't part of the document and keep the old name.
+    /// </summary>
+    public void RenameParameter(string name, string newName)
+    {
+        var parameter = Parameters.Find(p => p.Name == name) ?? throw new ModelException($"There is no parameter '{name}'.");
+        if (newName == name)
+        {
+            return;
+        }
+        if (!ParameterEvaluator.IsValidName(newName))
+        {
+            throw new ModelException($"'{newName}' isn't a valid parameter name.");
+        }
+        if (Parameters.Any(p => p.Name == newName))
+        {
+            throw new ModelException($"There already is a parameter '{newName}'.");
+        }
+        parameter.Name = newName;
+        foreach (var p in Parameters)
+        {
+            p.Expression = p.Expression.RenameReference(name, newName);
+        }
+        var options = VisitingOptions(e => e.RenameReference(name, newName));
+        Root = JsonSerializer.SerializeToNode(Root, options).Deserialize<Component>(DocumentJson.Options) ?? new Component();
+    }
+
+    /// <summary>What uses a parameter directly: other parameters and features, by name.</summary>
+    public IReadOnlyList<string> ParameterUsers(string name)
+    {
+        var users = Parameters.Where(p => p.Name != name && p.Expression.Dependencies.Contains(name)).Select(p => p.Name).ToList();
+        var used = false;
+        var options = VisitingOptions(e =>
+        {
+            used |= e.Dependencies.Contains(name);
+            return e;
+        });
+        foreach (var feature in Root.Features)
+        {
+            used = false;
+            JsonSerializer.SerializeToNode(feature, options);
+            if (used)
+            {
+                users.Add(feature.Name);
+            }
+        }
+        return users;
+    }
+
+    /// <summary>Removes a parameter nothing uses (<see cref="ParameterUsers"/>).</summary>
+    public void RemoveParameter(string name)
+    {
+        var parameter = Parameters.Find(p => p.Name == name) ?? throw new ModelException($"There is no parameter '{name}'.");
+        if (ParameterUsers(name) is { Count: > 0 } users)
+        {
+            throw new ModelException($"{name} is used by {string.Join(", ", users)}.");
+        }
+        Parameters.Remove(parameter);
+    }
+
+    private static JsonSerializerOptions VisitingOptions(Func<Expr, Expr> visit)
+    {
+        // A converter in the options wins over the one named on the Expr type.
+        var options = new JsonSerializerOptions(DocumentJson.Options);
+        options.Converters.Insert(0, new ExprVisitingConverter(visit));
+        return options;
+    }
+
     public ParameterValues EvaluateParameters(IReadOnlyDictionary<string, Expr>? overrides = null) =>
         ParameterEvaluator.Evaluate(Parameters, overrides);
 

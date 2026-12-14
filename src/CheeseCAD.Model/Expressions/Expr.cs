@@ -26,6 +26,10 @@ public readonly record struct Expr
 
     public IReadOnlySet<string> Dependencies => Parsed.Dependencies;
 
+    /// <summary>This expression with parameter <paramref name="name"/> renamed (itself if it doesn't use it).</summary>
+    public Expr RenameReference(string name, string newName) =>
+        Dependencies.Contains(name) ? new(Expression.RenameReference(Text, name, newName)) : this;
+
     public static implicit operator Expr(double value) => new(value.ToString("R", CultureInfo.InvariantCulture));
 
     public static implicit operator Expr(string text) => new(text);
@@ -94,6 +98,8 @@ public readonly record struct Expr2(Expr X, Expr Y)
 
 internal sealed class ExprJsonConverter : JsonConverter<Expr>
 {
+    public static readonly ExprJsonConverter Instance = new();
+
     public override Expr Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
         reader.TokenType switch
         {
@@ -104,4 +110,17 @@ internal sealed class ExprJsonConverter : JsonConverter<Expr>
 
     public override void Write(Utf8JsonWriter writer, Expr value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.Text);
+}
+
+/// <summary>
+/// Writes every expression through <paramref name="visit"/>: serializing with it reaches each
+/// <see cref="Expr"/> of a document, whichever feature or sketch holds it.
+/// </summary>
+internal sealed class ExprVisitingConverter(Func<Expr, Expr> visit) : JsonConverter<Expr>
+{
+    public override Expr Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        ExprJsonConverter.Instance.Read(ref reader, typeToConvert, options);
+
+    public override void Write(Utf8JsonWriter writer, Expr value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(visit(value).Text);
 }
