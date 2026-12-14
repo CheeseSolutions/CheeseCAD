@@ -4,6 +4,7 @@
 #include <cmath>
 #include <deque>
 #include <exception>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -36,17 +37,46 @@ int32_t guarded(F&& body)
 }
 
 template<typename T>
-bool inRange(const std::deque<T>& items, int32_t index)
+bool inRange(const T& items, int32_t index)
 {
     return index >= 0 && static_cast<size_t>(index) < items.size();
 }
+
+// The system's parameters, at addresses that follow the order they were added in and never move.
+// PlaneGCS keeps raw pointers to them and orders its maps by address (std::map<double*, ...>), and
+// that order picks which parameters its equality reduction keeps: it decides where an
+// under-constrained sketch lands. A deque's blocks go wherever the heap puts them, so the same sketch
+// solved differently depending on what ran before. Here they are fixed-size chunks; the first holds
+// any ordinary sketch (4096 parameters), so its addresses, and the result, depend on nothing but the
+// order the parameters were added in.
+class ParamStore
+{
+public:
+    void push_back(double value)
+    {
+        if (count_ == chunks_.size() * ChunkSize) {
+            chunks_.push_back(std::make_unique_for_overwrite<double[]>(ChunkSize));
+        }
+        (*this)[count_++] = value;
+    }
+
+    size_t size() const { return count_; }
+    double& operator[](size_t i) { return chunks_[i / ChunkSize][i % ChunkSize]; }
+    double operator[](size_t i) const { return chunks_[i / ChunkSize][i % ChunkSize]; }
+    double& back() { return (*this)[count_ - 1]; }
+
+private:
+    static constexpr size_t ChunkSize = 4096;
+    std::vector<std::unique_ptr<double[]>> chunks_;
+    size_t count_ = 0;
+};
 }  // namespace
 
 struct cc_gcs_system
 {
     GCS::System gcs;
-    // deques keep element addresses stable, PlaneGCS stores raw pointers into them.
-    std::deque<double> params;
+    // Stable addresses: PlaneGCS stores raw pointers into these.
+    ParamStore params;
     std::deque<bool> fixed;
     std::deque<GCS::Point> points;
     std::deque<GCS::Line> lines;
