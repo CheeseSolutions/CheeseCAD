@@ -21,7 +21,7 @@ public sealed class Ribbon : UserControl
     private static IBrush GroupCaption => AppTheme.Brush(ThemeKeys.TextMuted);
 
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
-    private readonly ContentControl _content = new();
+    private readonly TabStack _content = new();
     private readonly ScrollViewer _scroller;
     private readonly List<(string Name, Button Header, Control Content)> _tabs = [];
     private string? _selected;
@@ -33,6 +33,11 @@ public sealed class Ribbon : UserControl
         {
             Setters = { new Avalonia.Styling.Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent) },
         });
+        // Never shown: the tallest building blocks a tab can use, so every tab (and the
+        // ribbon outside sketch mode) is as tall as the SKETCH tab.
+        _content.Children.Add(Group(" ", Split(" ", [new Variant("line", " ", " ", () => { })]).Control));
+        _content.Children.Add(SmallGroup(" ", Small("line", " "), Small("line", " ")));
+        _content.Show(null);
         var top = new DockPanel { Children = { quickAccess, _tabStrip }, Margin = new Thickness(4, 2, 4, 0) };
         DockPanel.SetDock(quickAccess, Dock.Left);
         Content = new Border
@@ -48,6 +53,7 @@ public sealed class Ribbon : UserControl
 
     public void AddTab(string name, Control content, bool visible = true)
     {
+        _content.Children.Add(content);
         var header = new Button
         {
             Content = name,
@@ -80,10 +86,11 @@ public sealed class Ribbon : UserControl
     public void SetTabContent(string name, Control content)
     {
         var i = _tabs.FindIndex(t => t.Name == name);
+        _content.Children[_content.Children.IndexOf(_tabs[i].Content)] = content;
         _tabs[i] = _tabs[i] with { Content = content };
         if (_selected == name)
         {
-            _content.Content = content;
+            _content.Show(content);
         }
     }
 
@@ -97,8 +104,54 @@ public sealed class Ribbon : UserControl
             header.Foreground = on ? AppTheme.Brush(ThemeKeys.Text) : GroupCaption;
             if (on)
             {
-                _content.Content = content;
+                _content.Show(content);
             }
+        }
+    }
+
+    /// <summary>
+    /// Holds every tab's content and shows one, as tall as the tallest, so the ribbon (and
+    /// the viewport under it) keeps its height when switching tabs or entering a sketch. Hidden tabs stay in
+    /// layout, transparent and not hit-testable; the width is the shown tab's.
+    /// </summary>
+    private sealed class TabStack : Panel
+    {
+        private Control? _shown;
+
+        public void Show(Control? content)
+        {
+            _shown = content;
+            foreach (var child in Children)
+            {
+                var on = child == content;
+                child.Opacity = on ? 1 : 0;
+                child.IsHitTestVisible = on;
+            }
+            InvalidateMeasure();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var (width, height) = (0.0, 0.0);
+            foreach (var child in Children)
+            {
+                child.Measure(availableSize);
+                height = Math.Max(height, child.DesiredSize.Height);
+                if (child == _shown)
+                {
+                    width = child.DesiredSize.Width;
+                }
+            }
+            return new Size(width, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            foreach (var child in Children)
+            {
+                child.Arrange(new Rect(0, 0, child == _shown ? finalSize.Width : child.DesiredSize.Width, finalSize.Height));
+            }
+            return finalSize;
         }
     }
 
