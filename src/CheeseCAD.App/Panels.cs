@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model;
 using CheeseCAD.Model.Expressions;
@@ -84,6 +85,34 @@ public sealed class BrowserPanel : UserControl
     public void Update(DesignSession session)
     {
         _session = session;
+        // Clearing the rows can end an in-place rename (its box loses focus), which updates again:
+        // run that after this one instead of inside it, or the rows are added twice.
+        if (_updating)
+        {
+            _updateAgain = true;
+            return;
+        }
+        _updating = true;
+        try
+        {
+            do
+            {
+                _updateAgain = false;
+                Rebuild(_session);
+            }
+            while (_updateAgain);
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private bool _updating;
+    private bool _updateAgain;
+
+    private void Rebuild(DesignSession session)
+    {
         _content.Children.Clear();
         _content.Children.Add(Ui.Header("Bodies"));
         for (var i = 0; i < session.Bodies.Count; i++)
@@ -267,7 +296,22 @@ public sealed class BrowserPanel : UserControl
                     e.Handled = true;
                 }
             };
-            box.LostFocus += (_, _) => Finish(true);
+            // Commit when focus really goes elsewhere. Decide after the event: the press that
+            // started the rename (a double-click) can still move focus once, right after it opens.
+            var opened = DateTime.UtcNow;
+            box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (done || box.IsFocused)
+                {
+                    return;
+                }
+                if (box.IsAttachedToVisualTree() && DateTime.UtcNow - opened < TimeSpan.FromMilliseconds(500))
+                {
+                    box.Focus();
+                    return;
+                }
+                Finish(true);
+            });
             row.Children[row.Children.IndexOf(label)] = box;
             Dispatcher.UIThread.Post(() =>
             {
