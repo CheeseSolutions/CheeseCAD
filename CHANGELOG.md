@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.6.0] - 2026-12-14
+
+### Changed
+- Timeline: the roll-back marker and dragged features snap between features while dragging, showing where they will land
+
+### Fixed
+- Browser: renaming fits the row, double-clicking a sketch's name renames it (its icon edits it); redundant constraints are named and drawn in orange in the sketch
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
