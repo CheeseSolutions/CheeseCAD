@@ -330,11 +330,62 @@ public sealed class ParametersPanel : UserControl
     private void AddRow(int row, string name, string expression, string value, string? comment)
     {
         _grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        var label = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        if (comment is not null)
+        var label = new TextBlock
         {
-            ToolTip.SetTip(label, comment);
+            Text = name,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = Brushes.Transparent,
+        };
+        ToolTip.SetTip(label, comment is null ? "Double-click to rename" : $"{comment}\nDouble-click to rename");
+        void StartRename()
+        {
+            var nameBox = new TextBox { Text = name, MinWidth = 70, MinHeight = 24, FontSize = 12, Padding = new Thickness(4, 1), Margin = new Thickness(0, 1, 8, 1), VerticalContentAlignment = VerticalAlignment.Center };
+            var done = false;
+            void Finish(bool keep)
+            {
+                if (done)
+                {
+                    return;
+                }
+                done = true;
+                var text = nameBox.Text?.Trim() ?? "";
+                if (keep && text.Length > 0 && text != name)
+                {
+                    Rename(name, text);
+                }
+                else
+                {
+                    Update(_session!);
+                }
+            }
+            nameBox.KeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Escape)
+                {
+                    Finish(e.Key == Key.Enter);
+                    e.Handled = true;
+                }
+            };
+            nameBox.LostFocus += (_, _) => Finish(true);
+            _grid.Children[_grid.Children.IndexOf(label)] = nameBox;
+            Place(nameBox, row, 0, add: false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                nameBox.Focus();
+                nameBox.SelectAll();
+            }, DispatcherPriority.Loaded);
         }
+        label.DoubleTapped += (_, e) =>
+        {
+            StartRename();
+            e.Handled = true;
+        };
+        var renameItem = new MenuItem { Header = "Rename" };
+        renameItem.Click += (_, _) => StartRename();
+        var deleteItem = new MenuItem { Header = "Delete" };
+        deleteItem.Click += (_, _) => Delete(name);
+        label.ContextMenu = new ContextMenu { Items = { renameItem, deleteItem } };
         var box = new TextBox
         {
             Text = expression,
@@ -413,6 +464,35 @@ public sealed class ParametersPanel : UserControl
         Grid.SetColumnSpan(expression, 2);
     }
 
+    private void Rename(string name, string newName)
+    {
+        var session = _session!;
+        if (!ParameterEvaluator.IsValidName(newName))
+        {
+            Message?.Invoke($"'{newName}' isn't a valid parameter name.");
+            Update(session);
+            return;
+        }
+        if (session.Document.Parameters.Any(p => p.Name == newName))
+        {
+            Message?.Invoke($"There already is a parameter '{newName}'.");
+            Update(session);
+            return;
+        }
+        session.Edit($"Rename {name} to {newName}", d => d.RenameParameter(name, newName));
+    }
+
+    private void Delete(string name)
+    {
+        var session = _session!;
+        if (session.Document.ParameterUsers(name) is { Count: > 0 } users)
+        {
+            Message?.Invoke($"Can't delete {name}: {string.Join(", ", users)} use{(users.Count == 1 ? "s" : "")} it.");
+            return;
+        }
+        session.Edit($"Delete {name}", d => d.RemoveParameter(name));
+    }
+
     private void Change(string undoName, string name, string expression)
     {
         var session = _session!;
@@ -432,11 +512,14 @@ public sealed class ParametersPanel : UserControl
         session.Edit(undoName, d => d.SetParameter(name, expression));
     }
 
-    private void Place(Control control, int row, int column)
+    private void Place(Control control, int row, int column, bool add = true)
     {
         Grid.SetRow(control, row);
         Grid.SetColumn(control, column);
-        _grid.Children.Add(control);
+        if (add)
+        {
+            _grid.Children.Add(control);
+        }
     }
 }
 

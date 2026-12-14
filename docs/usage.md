@@ -2,7 +2,10 @@
 
 The app opens `.cheesecad` files (command line or File ▸ Open), shows the model with its
 parameters, sketches and timeline, and reloads the file when a script rewrites it.
-Parameters can be edited in place (undoable).
+Parameters can be edited in place (undoable). Double-click a parameter's name (or right-click ▸
+Rename) to rename it: every expression in the design that uses it follows, but scripts and
+`cheesecad set` command lines that name it don't. Right-click ▸ Delete removes a parameter
+nothing uses; otherwise it says what still does.
 
 Commands are on the ribbon (SOLID, SKETCH while editing a sketch, INSPECT), in the
 menus, and on right click in the viewport.

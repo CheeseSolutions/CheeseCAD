@@ -29,6 +29,22 @@ public abstract record Expression
 
     public static Expression Parse(string text) => new Parser(text).ParseAll();
 
+    /// <summary>
+    /// <paramref name="text"/> with every reference to parameter <paramref name="name"/> renamed to
+    /// <paramref name="newName"/>; everything else (spacing, units, other names) is kept as written.
+    /// </summary>
+    public static string RenameReference(string text, string name, string newName)
+    {
+        var parser = new Parser(text);
+        parser.ParseAll();
+        var result = new System.Text.StringBuilder(text);
+        foreach (var start in parser.References.Where(r => r.Name == name).Select(r => r.Start).OrderDescending())
+        {
+            result.Remove(start, name.Length).Insert(start, newName);
+        }
+        return result.ToString();
+    }
+
     /// <summary>Parameter names this expression reads.</summary>
     public IReadOnlySet<string> Dependencies
     {
@@ -218,6 +234,9 @@ public abstract record Expression
     {
         private int _pos;
 
+        /// <summary>Where each parameter reference starts in the text.</summary>
+        public List<(int Start, string Name)> References { get; } = [];
+
         public Expression ParseAll()
         {
             var e = ParseSum();
@@ -294,6 +313,7 @@ public abstract record Expression
             }
             if (char.IsLetter(c) || c == '_')
             {
+                var nameStart = _pos;
                 var name = ReadIdentifier();
                 if (name == "pi")
                 {
@@ -326,6 +346,7 @@ public abstract record Expression
                 {
                     throw Error($"Unit '{name}' needs a number in front of it");
                 }
+                References.Add((nameStart, name));
                 return new Reference(name);
             }
             throw Error($"Unexpected '{c}'");
