@@ -56,6 +56,32 @@ public sealed class SketchToolTests
     private static T Curve<T>(SketchEditor editor, string id) where T : SketchCurve => Assert.IsType<T>(editor.Solution.Curves[id]);
 
     [Fact]
+    public void A_line_starts_where_a_circle_crosses_an_axis()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 0, 0);
+        Click(editor, 30, 0);
+
+        Line(editor, 0.2, 29.9, -12, 15);
+
+        Near(new Vec2(0, 30), Curve<LineCurve>(editor, "e2").Start);
+        Assert.Contains(editor.Feature.Constraints, c => c is PointOnConstraint { Point: "e2.start", Curve: "e1" });
+        Assert.Contains(editor.Feature.Constraints, c => c is PointOnConstraint { Point: "e2.start", Curve: "y-axis" });
+    }
+
+    [Fact]
+    public void A_line_snaps_onto_an_axis()
+    {
+        var (_, editor) = NewSketch();
+
+        Line(editor, 10, 20, 0.3, 5);
+
+        Near(new Vec2(0, 5), Curve<LineCurve>(editor, "e1").End);
+        Assert.Contains(editor.Feature.Constraints, c => c is PointOnConstraint { Point: "e1.end", Curve: "y-axis" });
+    }
+
+    [Fact]
     public void Three_point_arc_passes_through_the_third_point()
     {
         var (_, editor) = NewSketch();
