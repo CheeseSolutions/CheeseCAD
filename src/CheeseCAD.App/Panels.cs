@@ -930,7 +930,9 @@ public sealed class TimelineStrip : UserControl
             }
             if (_dragging)
             {
-                control.RenderTransform = new TranslateTransform(at.X - _pressedAt.X, 0);
+                // Snap to the gap it would drop into, not the pointer: the drop is always between features.
+                var gap = GapX(Slot(at.X, control), control);
+                control.RenderTransform = new TranslateTransform(gap - control.Bounds.Center.X, 0);
             }
         };
         control.PointerReleased += (_, e) =>
@@ -950,9 +952,7 @@ public sealed class TimelineStrip : UserControl
                 }
                 return;
             }
-            // The drop slot: how many features lie left of the pointer.
-            var x = e.GetPosition(_items).X;
-            var slot = _features.Count(f => f.Item != control && f.Item.Bounds.Center.X < x);
+            var slot = Slot(e.GetPosition(_items).X, control);
             if (feature is null)
             {
                 MarkerMoved?.Invoke(slot >= _features.Count ? null : slot);
@@ -966,6 +966,23 @@ public sealed class TimelineStrip : UserControl
                 control.Opacity = 1;
             }
         };
+    }
+
+    /// <summary>The drop slot: how many features (other than the dragged one) lie left of <paramref name="x"/>.</summary>
+    private int Slot(double x, Control dragged) => _features.Count(f => f.Item != dragged && f.Item.Bounds.Center.X < x);
+
+    /// <summary>Where slot <paramref name="slot"/>'s gap is: midway between the features either side of it.</summary>
+    private double GapX(int slot, Control dragged)
+    {
+        var others = _features.Where(f => f.Item != dragged).Select(f => f.Item.Bounds).ToList();
+        if (others.Count == 0)
+        {
+            return dragged.Bounds.Center.X;
+        }
+        var gap = _items.Spacing + _marker.Width + _marker.Margin.Left + _marker.Margin.Right;
+        return slot == 0 ? others[0].Left - gap / 2
+            : slot >= others.Count ? others[^1].Right + gap / 2
+            : (others[slot - 1].Right + others[slot].Left) / 2;
     }
 
     private static Control Icon(Feature feature)
