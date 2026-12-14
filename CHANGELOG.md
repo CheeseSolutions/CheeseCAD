@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.4.0] - 2026-12-14
+
+### Added
+- The AppImage can add CheeseCAD to your applications menu: Help ▸ Add to applications menu.
+
+  The AppImage has no installer, so until now it only started from a file manager. The first start says where to find the option, once; the entry uses the CheeseCAD icon and groups the windows under it.
+
+- Sketch drawing snaps to the X and Y axes and to where two curves or a curve and an axis cross, and constrains the point onto both.
+
+### Fixed
+- Changing an offset's distance in a sketch moves only the offset copy; before, the solver could reshape the original curves and flip the copy to the other side.
+- The Flatpak now shows when a new version is out: it can reach GitHub to check.
+- The ribbon keeps its height when switching tabs and when entering or leaving a sketch, so the viewport no longer jumps.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
