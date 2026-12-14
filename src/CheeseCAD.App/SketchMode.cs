@@ -979,6 +979,14 @@ public sealed class SketchOverlay : Control
             {
                 context.DrawEllipse(null, new Pen(SelectedBrush, 1.5), snapAt, 7, 7);
             }
+            else if (snap.SecondCurveRef is not null)
+            {
+                // Where two curves cross: a cross in a ring.
+                var pen = new Pen(SelectedBrush, 1.5);
+                context.DrawEllipse(null, pen, snapAt, 6, 6);
+                context.DrawLine(pen, snapAt + new Point(-4, -4), snapAt + new Point(4, 4));
+                context.DrawLine(pen, snapAt + new Point(-4, 4), snapAt + new Point(4, -4));
+            }
             else if (snap.CurveRef is not null)
             {
                 context.DrawEllipse(null, new Pen(SelectedBrush, 1.2), snapAt, 4, 4);

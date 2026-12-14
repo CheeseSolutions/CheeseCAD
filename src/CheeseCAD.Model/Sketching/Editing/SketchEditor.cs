@@ -74,7 +74,14 @@ public sealed record Annotation(SketchItem Item, Vec2 Anchor, string Text, bool 
 }
 
 /// <summary>Where the cursor snapped while drawing, and what will be inferred from it.</summary>
-public sealed record SnapResult(Vec2 Position, string? PointRef = null, string? CurveRef = null, bool Horizontal = false, bool Vertical = false);
+/// <param name="SecondCurveRef">With <paramref name="CurveRef"/>: the point is where the two curves cross.</param>
+public sealed record SnapResult(
+    Vec2 Position,
+    string? PointRef = null,
+    string? CurveRef = null,
+    bool Horizontal = false,
+    bool Vertical = false,
+    string? SecondCurveRef = null);
 
 /// <summary>
 /// Interactive sketch editing, independent of any UI toolkit. The host feeds it pointer
@@ -804,7 +811,10 @@ public sealed partial class SketchEditor
 
     // ---------------------------------------------------------------- drawing tools
 
-    /// <summary>Where a click at <paramref name="p"/> lands: on a point, on a curve, or level/plumb with the previous click.</summary>
+    /// <summary>
+    /// Where a click at <paramref name="p"/> lands: on a point, where two curves (or a curve
+    /// and an axis) cross, level/plumb with the previous click, or on a curve or axis.
+    /// </summary>
     public SnapResult SnapAt(Vec2 p, Vec2? previous)
     {
         var tolerance = PickPixels * _pixel;
@@ -835,16 +845,28 @@ public sealed partial class SketchEditor
             }
         }
 
-        var curve = Solution.Curves
+        // The axes reach as far as anyone draws.
+        var near = Solution.Curves
             .Where(c => c.Value is not PointCurve)
-            .Select(c => (c.Key, Position: Closest(c.Value, p)))
-            .Select(c => (c.Key, c.Position, Distance: (c.Position - p).Length))
+            .Append(new("x-axis", new LineCurve(new Vec2(-1e6, 0), new Vec2(1e6, 0))))
+            .Append(new("y-axis", new LineCurve(new Vec2(0, -1e6), new Vec2(0, 1e6))))
+            .Select(c => (c.Key, Curve: c.Value, Position: Closest(c.Value, p)))
+            .Select(c => (c.Key, c.Curve, c.Position, Distance: (c.Position - p).Length))
             .Where(c => c.Distance <= tolerance)
             .OrderBy(c => c.Distance)
+            .ToList();
+        var crossing = near
+            .SelectMany((a, i) => near.Skip(i + 1).SelectMany(b => Intersections(a.Curve, b.Curve).Select(q => (A: a.Key, B: b.Key, Position: q))))
+            .Where(x => (x.Position - p).Length <= tolerance)
+            .OrderBy(x => (x.Position - p).Length)
             .FirstOrDefault();
-        if (curve.Key is not null && !horizontal && !vertical)
+        if (crossing.A is not null)
         {
-            return new SnapResult(curve.Position, CurveRef: curve.Key);
+            return new SnapResult(crossing.Position, CurveRef: crossing.A, SecondCurveRef: crossing.B);
+        }
+        if (near.Count > 0 && !horizontal && !vertical)
+        {
+            return new SnapResult(near[0].Position, CurveRef: near[0].Key);
         }
         return new SnapResult(snapped, Horizontal: horizontal, Vertical: vertical);
     }
@@ -960,6 +982,10 @@ public sealed partial class SketchEditor
         else if (snap.CurveRef is { } curve)
         {
             yield return new PointOnConstraint { Id = f.NewConstraintId(), Point = newPoint, Curve = curve };
+            if (snap.SecondCurveRef is { } second)
+            {
+                yield return new PointOnConstraint { Id = f.NewConstraintId(), Point = newPoint, Curve = second };
+            }
         }
     }
 
@@ -1020,7 +1046,7 @@ public sealed partial class SketchEditor
         ClearInputs();
         _clicks.RemoveAt(0);
         _snaps.RemoveAt(0);
-        _snaps[0] = _snaps[0] with { PointRef = _chainEnd, CurveRef = null };
+        _snaps[0] = _snaps[0] with { PointRef = _chainEnd, CurveRef = null, SecondCurveRef = null };
     }
 
     private void CreateRectangle(bool centered)

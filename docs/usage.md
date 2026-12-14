@@ -52,7 +52,8 @@ Double-click a sketch in the browser or timeline to edit it.
 
 Colours: blue geometry can still move, white is fully constrained, orange dashed
 is construction. Drawing infers coincidence (snapping to points), point-on-curve
-and horizontal/vertical; a change that would over-constrain the sketch is refused
+(curves and the X/Y axes; where two of them cross, a ringed cross shows and the
+point goes on both) and horizontal/vertical; a change that would over-constrain the sketch is refused
 with a message.
 
 Solid features: **Solid ▸ Extrude (E), Revolve, Hole (Shift+H), Fillet
