@@ -27,6 +27,8 @@ public static class Icons
         ["measure"] = () => Suite.Ruler,
         ["delete"] = () => Suite.Trash2,
         ["finish"] = () => Suite.Check,
+        ["shown"] = () => Suite.Eye,
+        ["hidden"] = () => Suite.EyeOff,
     };
 
     // Layer roles: s = outline, a = accent stroke (the new/affected part), d = dashed outline,

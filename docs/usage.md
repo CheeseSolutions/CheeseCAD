@@ -88,8 +88,10 @@ volume, bounding box), or two for distance, axis-to-axis distance and angle.
 The measurements are drawn in the view too (distance line with its X/Y/Z legs,
 diameters, the bounding box).
 
-Browser: the checkboxes show or hide bodies and sketches (sketches a feature uses
-start hidden); double-click a body or right-click either to rename it.
+Browser: the eye shows or hides bodies and sketches (sketches a feature uses start
+hidden; hidden items are dimmed); double-click a body or right-click either to rename it.
+After a sketch's name, faint, its status: the degrees of freedom left, or ✓ when fully
+constrained.
 
 Select ▸ Faces/Edges/Vertices filters what can be picked; View ▸ Orthographic
 switches the projection.

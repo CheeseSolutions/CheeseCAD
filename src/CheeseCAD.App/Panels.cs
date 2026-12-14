@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -129,8 +130,8 @@ public sealed class BrowserPanel : UserControl
                 var status = solution?.DegreesOfFreedom switch
                 {
                     null => "",
-                    0 => "  ✓",
-                    var n => $"  {n} DOF",
+                    0 => "✓",
+                    var n => $"{n} DOF",
                 };
                 var id = feature.Id;
                 _content.Children.Add(Row(
@@ -143,7 +144,7 @@ public sealed class BrowserPanel : UserControl
                         VisibilityChanged?.Invoke();
                     },
                     name => SketchRenamed?.Invoke(id, name),
-                    $"{(status.Length == 0 ? "" : status.Trim() == "✓" ? "Fully constrained · " : status.Trim() + " · ")}Double-click: edit · right-click: rename",
+                    $"{(status.Length == 0 ? "" : status == "✓" ? "Fully constrained · " : status + " · ")}Double-click: edit · right-click: rename",
                     click: null,
                     doubleClick: () => SketchEditRequested?.Invoke(id),
                     suffix: status));
@@ -161,26 +162,68 @@ public sealed class BrowserPanel : UserControl
     }
 
     /// <summary>
-    /// A browser row: visibility checkbox, icon, name (renamed in place: double-click when
-    /// there's no other double-click action, or the context menu's Rename).
+    /// A browser row: visibility eye, icon, name and a faint status after it (renamed in place:
+    /// double-click when there's no other double-click action, or the context menu's Rename).
     /// </summary>
     private StackPanel Row(string icon, string name, bool shown, Action<bool> setShown, Action<string> rename, string tip,
         Action? click, Action? doubleClick, string suffix = "")
     {
-        var check = new CheckBox { IsChecked = shown, Margin = new Thickness(8, 0, 0, 0), MinWidth = 0 };
-        ToolTip.SetTip(check, "Show / hide");
-        check.IsCheckedChanged += (_, _) => setShown(check.IsChecked == true);
+        void Toggle()
+        {
+            setShown(!shown);
+            if (_session is { } session)
+            {
+                Update(session);
+            }
+        }
+        var eye = new Border
+        {
+            Width = 20,
+            Height = 20,
+            Margin = new Thickness(6, 0, 2, 0),
+            CornerRadius = new CornerRadius(3),
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = Icons.Make(shown ? "shown" : "hidden", 14),
+            Opacity = shown ? 0.85 : 0.45,
+        };
+        eye.Child!.HorizontalAlignment = HorizontalAlignment.Center;
+        eye.Child.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(eye, shown ? "Hide" : "Show");
+        eye.PointerEntered += (_, _) => eye.Opacity = 1;
+        eye.PointerExited += (_, _) => eye.Opacity = shown ? 0.85 : 0.45;
+        eye.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(eye).Properties.IsLeftButtonPressed)
+            {
+                Toggle();
+                e.Handled = true;
+            }
+        };
         var image = Icons.Make(icon, 16);
         image.VerticalAlignment = VerticalAlignment.Center;
         var label = new TextBlock
         {
-            Text = name + suffix,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(4, 0),
             Cursor = new Cursor(StandardCursorType.Hand),
         };
+        label.Inlines!.Add(new Run(name));
+        if (suffix.Length > 0)
+        {
+            // Status, not part of the name: faint, smaller, italic.
+            label.Inlines.Add(new Run("  " + suffix)
+            {
+                Foreground = AppTheme.Brush(ThemeKeys.TextMuted),
+                FontStyle = FontStyle.Italic,
+                FontSize = 11,
+            });
+        }
         ToolTip.SetTip(label, tip);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Children = { check, image, label } };
+        // Hidden items fade, as in the viewport they're gone.
+        image.Opacity = shown ? 1 : 0.45;
+        label.Opacity = shown ? 1 : 0.55;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Children = { eye, image, label } };
 
         void StartRename()
         {
@@ -254,7 +297,7 @@ public sealed class BrowserPanel : UserControl
         renameItem.Click += (_, _) => StartRename();
         menu.Items.Add(renameItem);
         var toggle = new MenuItem { Header = shown ? "Hide" : "Show" };
-        toggle.Click += (_, _) => check.IsChecked = !(check.IsChecked == true);
+        toggle.Click += (_, _) => Toggle();
         menu.Items.Add(toggle);
         row.ContextMenu = menu;
         return row;
