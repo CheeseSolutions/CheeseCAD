@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.24.0
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.25.0
     with:
       timeout-minutes: 60
       # One suite per line with its minimum test count (app-ci.yml). Each floor is a little under the suite's count;
