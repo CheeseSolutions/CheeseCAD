@@ -213,6 +213,47 @@ public sealed class SketchToolTests
     }
 
     [Fact]
+    public void Changing_an_offset_moves_the_copy_and_keeps_the_original()
+    {
+        // A free (unconstrained) tree outline: the solver could reshape it to meet the new distance.
+        var (doc, editor) = NewSketch();
+        (double X, double Y)[] tree = [(0, 30), (-13, 15), (-5, 16), (-20, 2), (-7, 3), (-25, -16), (-4, -14), (-4, -30),
+            (4, -30), (4, -14), (25, -16), (7, 3), (20, 2), (5, 16), (13, 15)];
+        editor.Tool = SketchTool.Line;
+        foreach (var (x, y) in tree.Append(tree[0]))
+        {
+            Click(editor, x, y);
+        }
+        editor.Finish();
+        var outline = editor.Solution.Curves.Keys.ToList();
+        Select(editor, [.. outline]);
+        var before = outline.ToDictionary(id => id, id => Curve<LineCurve>(editor, id));
+
+        var parameter = editor.Offset(2);
+        Assert.NotNull(parameter);
+        Assert.True(editor.SetParameter(parameter, "6 mm"));
+
+        foreach (var (id, line) in before)
+        {
+            Near(line.Start, Curve<LineCurve>(editor, id).Start);
+            Near(line.End, Curve<LineCurve>(editor, id).End);
+        }
+        // The copy of the apex's left side sits 6 mm outside it.
+        var copy = editor.Solution.Curves.Keys.Except(outline).Select(id => Curve<LineCurve>(editor, id)).First();
+        var side = before[outline[0]];
+        var direction = (side.End - side.Start) * (1 / (side.End - side.Start).Length);
+        var away = copy.Start - side.Start;
+        Assert.Equal(6, Math.Abs(away.X * direction.Y - away.Y * direction.X), Tolerance);
+        // What is stored is what is shown, so the next edit starts from there.
+        var sketch = (SketchFeature)doc.Root.Find(editor.SketchId)!;
+        var stored = sketch.Solve(doc.EvaluateParameters());
+        foreach (var (id, curve) in editor.Solution.Curves)
+        {
+            Near(((LineCurve)curve).Start, ((LineCurve)stored.Curves[id]).Start);
+        }
+    }
+
+    [Fact]
     public void Negative_offset_goes_inside()
     {
         var (_, editor) = NewSketch();
