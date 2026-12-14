@@ -1405,7 +1405,7 @@ public sealed class MainWindow : Window
         ExitSketch();
         if (_session.Document.Root.Find(feature.Id) is { } current)
         {
-            OpenTool(new FeatureDialog(_session, _viewport, _handles, current, false, [], CloseTool));
+            OpenTool(new FeatureDialog(_session, _viewport, _handles, current, false, [], CloseTool, _browser.SketchShown));
         }
     }
 
@@ -1608,7 +1608,7 @@ public sealed class MainWindow : Window
             default:
                 return;
         }
-        var dialog = new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool);
+        var dialog = new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool, _browser.SketchShown);
         OpenTool(dialog);
         if (feature is ScriptFeature)
         {

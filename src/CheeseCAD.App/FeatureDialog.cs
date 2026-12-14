@@ -145,8 +145,9 @@ public sealed class FeatureDialog : IPanelTool
     private sealed record RegionPick(string SketchId, SketchResult Sketch, SketchRegion Region);
 
     public FeatureDialog(DesignSession session, Viewport viewport, HandleOverlay handles, Feature feature, bool isNew,
-        IReadOnlyCollection<PickId> preselection, Action closed)
+        IReadOnlyCollection<PickId> preselection, Action closed, Func<string, bool>? sketchShown = null)
     {
+        _sketchShown = sketchShown ?? (_ => false);
         _session = session;
         _viewport = viewport;
         _handles = handles;
@@ -885,7 +886,9 @@ public sealed class FeatureDialog : IPanelTool
         Clear = () => set(new ProfileRef { SketchId = "" }),
     };
 
-    /// <summary>Profiles shown for picking: those of the feature's own sketch and of every unused sketch.</summary>
+    private readonly Func<string, bool> _sketchShown;
+
+    /// <summary>Profiles shown for picking: those of the feature's own sketch, of unused sketches and of shown ones.</summary>
     private void UpdateRegions()
     {
         _regions.Clear();
@@ -951,9 +954,11 @@ public sealed class FeatureDialog : IPanelTool
             {
             }
         }
+        var offered = OfferedSketches(
+            [.. state.Sketches.Where(s => s.Value.Regions.Count > 0).Select(s => s.Key)], own?.SketchId, used, _sketchShown);
         foreach (var (id, sketch) in state.Sketches)
         {
-            if (id != own?.SketchId && used.Contains(id))
+            if (!offered.Contains(id))
             {
                 continue;
             }
@@ -988,6 +993,17 @@ public sealed class FeatureDialog : IPanelTool
         }
         var local = region.Sketch.Plane.ToLocal(best.Point);
         return (Math.Round(local.X, 3), Math.Round(local.Y, 3));
+    }
+
+    /// <summary>
+    /// The sketches (of <paramref name="withProfiles"/>) whose profiles a dialog offers: the feature's own, unused
+    /// ones, and used ones shown in the browser, since one sketch can feed several features. With none of
+    /// those, all of them, so picking never dead-ends.
+    /// </summary>
+    public static HashSet<string> OfferedSketches(IReadOnlyList<string> withProfiles, string? own, IReadOnlySet<string> used, Func<string, bool> shown)
+    {
+        var offered = withProfiles.Where(id => id == own || !used.Contains(id) || shown(id)).ToHashSet(StringComparer.Ordinal);
+        return offered.Count > 0 ? offered : withProfiles.ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>Sketches referenced by any feature other than <paramref name="exceptId"/>.</summary>
