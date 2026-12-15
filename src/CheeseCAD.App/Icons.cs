@@ -29,6 +29,7 @@ public static class Icons
         ["finish"] = () => Suite.Check,
         ["shown"] = () => Suite.Eye,
         ["hidden"] = () => Suite.EyeOff,
+        ["warning"] = () => Suite.TriangleAlert,
     };
 
     // Layer roles: s = outline, a = accent stroke (the new/affected part), d = dashed outline,
@@ -102,14 +103,15 @@ public static class Icons
     public static bool Has(string name) => Generic.ContainsKey(name) || Definitions.ContainsKey(name);
 
     /// <summary>An icon control (<paramref name="size"/> px square).</summary>
-    public static Control Make(string name, double size = 24)
+    /// <param name="stroke">For a generic glyph: its colour instead of the usual one.</param>
+    public static Control Make(string name, double size = 24, IBrush? stroke = null)
     {
         if (!Generic.TryGetValue(name, out var geometry))
         {
             return new IconView(name) { Width = size, Height = size };
         }
         // In the outline colour of the CAD icons next to it (finish: success green), dimmed the same way when disabled.
-        var icon = new Icon { Data = geometry(), Width = size, Height = size, Stroke = name == "finish" ? Green : Outline };
+        var icon = new Icon { Data = geometry(), Width = size, Height = size, Stroke = stroke ?? (name == "finish" ? Green : Outline) };
         icon.PropertyChanged += (_, e) =>
         {
             if (e.Property == InputElement.IsEffectivelyEnabledProperty)

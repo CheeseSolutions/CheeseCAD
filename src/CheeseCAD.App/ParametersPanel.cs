@@ -324,6 +324,7 @@ public sealed class ParametersPanel : UserControl
         private readonly TextBox _box = Box();
         private readonly DispatcherTimer _check;
         private readonly TextBlock _value;
+        private readonly Control _warning = Icons.Make("warning", 16, Ui.ErrorBrush);
         private string _expression = "";
         private string _result = "";
         private string? _wrong;
@@ -347,6 +348,7 @@ public sealed class ParametersPanel : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0),
                 FontSize = 12,
+                Foreground = AppTheme.Brush(ThemeKeys.TextMuted),
             };
             _nameCell.Content = _label;
             _box.MinWidth = 60;
@@ -360,7 +362,10 @@ public sealed class ParametersPanel : UserControl
                     _check.Start();
                 }
             };
-            View = RowGrid(_nameCell, suggestions.View, _value);
+            _warning.Margin = new Thickness(8, 0, 0, 0);
+            _warning.VerticalAlignment = VerticalAlignment.Center;
+            _warning.HorizontalAlignment = HorizontalAlignment.Left;
+            View = RowGrid(_nameCell, suggestions.View, new Panel { Background = Brushes.Transparent, Children = { _value, _warning } });
 
             _label.DoubleTapped += (_, e) =>
             {
@@ -448,9 +453,10 @@ public sealed class ParametersPanel : UserControl
         private void MarkWrong(string? problem)
         {
             _wrong = problem;
-            _value.Text = problem is null ? _result : "⚠";
-            _value.Foreground = problem is null ? AppTheme.Brush(ThemeKeys.TextMuted) : Ui.ErrorBrush;
-            ToolTip.SetTip(_value, problem is null ? null : $"{problem}\nStill {_expression}. Esc in the box brings it back.");
+            _value.Text = _result;
+            _value.Opacity = problem is null ? 1 : 0;
+            _warning.IsVisible = problem is not null;
+            ToolTip.SetTip(_value.Parent as Control ?? _value, problem is null ? null : $"{problem}\nStill {_expression}. Esc in the box brings it back.");
         }
 
         /// <summary>Says whether what's typed so far works, without applying it.</summary>

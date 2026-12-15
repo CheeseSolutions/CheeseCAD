@@ -587,17 +587,17 @@ public sealed class TimelineStrip : UserControl
                             new TextBlock { Text = feature.Name, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center },
                         },
                     },
-                    new TextBlock
-                    {
-                        Text = status?.State == FeatureState.Error ? "✖" : "⚠",
-                        Foreground = problemBrush,
-                        FontSize = 10,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        VerticalAlignment = VerticalAlignment.Top,
-                        IsVisible = problem,
-                    },
                 },
             };
+            if (problem)
+            {
+                var badge = status?.State == FeatureState.Error
+                    ? new TextBlock { Text = "✖", Foreground = problemBrush, FontSize = 10 }
+                    : Icons.Make("warning", 12, problemBrush);
+                badge.HorizontalAlignment = HorizontalAlignment.Right;
+                badge.VerticalAlignment = VerticalAlignment.Top;
+                content.Children.Add(badge);
+            }
             var item = new Border
             {
                 Child = content,
