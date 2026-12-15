@@ -148,7 +148,10 @@ public sealed record FixConstraint : SketchConstraint
     public required string Target { get; init; }
 }
 
-/// <summary>Distance between two points, or from a point (<see cref="A"/>) to a line (<see cref="B"/>).</summary>
+/// <summary>
+/// Distance between two points, from a point (<see cref="A"/>) to a line (<see cref="B"/>), or between two concentric
+/// circles/arcs (the difference of their radii; which one is larger is kept from the current geometry).
+/// </summary>
 public sealed record DistanceDimension : SketchDimension
 {
     public required string A { get; init; }

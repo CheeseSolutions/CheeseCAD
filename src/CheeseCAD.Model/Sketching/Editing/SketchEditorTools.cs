@@ -612,6 +612,7 @@ public sealed partial class SketchEditor
         var curves = ids.ToDictionary(id => id, id => Solution.Curves[id], StringComparer.Ordinal);
         var made = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
         var joints = new List<(string A, string B, bool Tangent)>();
+        var open = false;
 
         foreach (var id in ids.Where(id => curves[id] is CircleCurve))
         {
@@ -635,10 +636,14 @@ public sealed partial class SketchEditor
             if (closed)
             {
                 var area = 0.0;
-                for (var i = 0; i < chain.Count; i++)
+                foreach (var (id, reversed) in chain)
                 {
-                    var (a, b) = (Entry(i), Exit(i));
-                    area += a.X * b.Y - b.X * a.Y;
+                    var along = Samples(curves[id]).ToList();
+                    if (reversed)
+                    {
+                        along.Reverse();
+                    }
+                    area += along.Zip(along.Skip(1), (a, b) => a.X * b.Y - b.X * a.Y).Sum();
                 }
                 side = area > 0 ? -1 : 1;
             }
@@ -674,27 +679,38 @@ public sealed partial class SketchEditor
                 }
             }
 
-            // Join consecutive pieces: offset lines meet where their lines cross.
+            // Join consecutive pieces: they end where the offset lines and circles cross, next to the original corner.
             var count = closed ? chain.Count : chain.Count - 1;
             for (var i = 0; i < count; i++)
             {
                 var (x, y) = (chain[i], chain[(i + 1) % chain.Count]);
                 var exitRole = x.Reversed ? "start" : "end";
                 var entryRole = y.Reversed ? "end" : "start";
-                if (made[x.Id] is LineCurve lx && made[y.Id] is LineCurve ly && CarrierIntersections(lx, ly) is [var meet])
+                var (ex, ey) = (End(made[x.Id], x.Reversed), End(made[y.Id], !y.Reversed));
+                // Smooth joints stay joined by themselves (up to what the solver leaves open).
+                var smooth = (curves[x.Id] is ArcCurve || curves[y.Id] is ArcCurve) && IsTangentJoint(curves[x.Id], curves[y.Id])
+                    && (ex - ey).Length < 1e-3 * Math.Max(1, d);
+                if (!smooth)
                 {
-                    made[x.Id] = exitRole == "end" ? lx with { End = meet } : lx with { Start = meet };
-                    made[y.Id] = entryRole == "end" ? ly with { End = meet } : ly with { Start = meet };
+                    var corner = Exit(i);
+                    var meets = CarrierIntersections(made[x.Id], made[y.Id]);
+                    if (meets.Count > 0)
+                    {
+                        var meet = meets.MinBy(p => (p - corner).Length);
+                        made[x.Id] = WithEnd(made[x.Id], exitRole, meet);
+                        made[y.Id] = WithEnd(made[y.Id], entryRole, meet);
+                    }
+                    else if ((ex - ey).Length >= 1e-6 * Math.Max(1, d))
+                    {
+                        open = true;
+                        continue;
+                    }
                 }
-                var (px, py) = (End(made[x.Id], x.Reversed), End(made[y.Id], !y.Reversed));
-                if ((px - py).Length < 1e-6 * Math.Max(1, d))
-                {
-                    var tangent = curves[x.Id] is ArcCurve != curves[y.Id] is ArcCurve || curves[x.Id] is ArcCurve;
-                    joints.Add(($"{x.Id}.{exitRole}", $"{y.Id}.{entryRole}", tangent && IsTangentJoint(curves[x.Id], curves[y.Id])));
-                }
+                joints.Add(($"{x.Id}.{exitRole}", $"{y.Id}.{entryRole}", smooth));
             }
         }
 
+        var (spaced, implied, loose) = OffsetConditions(ids, curves, joints);
         var ok = Change("Offset", (f, entities, constraints) =>
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -705,26 +721,90 @@ public sealed partial class SketchEditor
                 switch (made[id])
                 {
                     case LineCurve:
-                        constraints.Add(new ParallelConstraint { Id = f.NewConstraintId(), A = copy, B = id });
-                        constraints.Add(new DistanceDimension { Id = f.NewConstraintId(), A = $"{copy}.start", B = id, Value = parameter });
+                        if (!implied.Contains(id))
+                        {
+                            constraints.Add(new ParallelConstraint { Id = f.NewConstraintId(), A = copy, B = id });
+                        }
+                        if (spaced.Contains(id))
+                        {
+                            constraints.Add(new DistanceDimension { Id = f.NewConstraintId(), A = $"{copy}.start", B = id, Value = parameter });
+                        }
                         break;
                     case CircleCurve or ArcCurve:
                         constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{copy}.center", B = $"{id}.center" });
+                        if (spaced.Contains(id))
+                        {
+                            constraints.Add(new DistanceDimension { Id = f.NewConstraintId(), A = copy, B = id, Value = parameter });
+                        }
                         break;
                 }
             }
             string Mapped(string reference) => map[EntityOf(reference)] + reference[reference.IndexOf('.')..];
-            foreach (var (a, b, tangent) in joints)
+            foreach (var (i, (a, b, tangent)) in joints.Index())
             {
                 constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = Mapped(a), B = Mapped(b) });
-                if (tangent)
+                if (tangent && !loose.Contains(i))
                 {
                     constraints.Add(new TangentConstraint { Id = f.NewConstraintId(), A = map[EntityOf(a)], B = map[EntityOf(b)] });
                 }
             }
         }, (parameter, $"{d.ToString("0.###", CultureInfo.InvariantCulture)} mm"));
+        if (ok && open)
+        {
+            Message = "Offset: some corners stay open, as the offset curves don't meet there.";
+            Changed?.Invoke();
+        }
         return ok ? parameter : null;
     }
+
+    /// <summary>
+    /// What holds the offset copies: which need a distance to their original, which lines needn't be kept parallel, and
+    /// which joints needn't be kept tangent. Along a run of smooth joints one distance sets the others, and where such a
+    /// run closes on itself one more condition is implied; stating them anyway would make the sketch redundant.
+    /// </summary>
+    private static (HashSet<string> Distance, HashSet<string> Implied, HashSet<int> Loose) OffsetConditions(
+        List<string> ids, Dictionary<string, SketchCurve> curves, List<(string A, string B, bool Tangent)> joints)
+    {
+        var run = ids.ToDictionary(id => id, id => id, StringComparer.Ordinal);
+        var implied = new HashSet<string>(StringComparer.Ordinal);
+        var loose = new HashSet<int>();
+        for (var i = 0; i < joints.Count; i++)
+        {
+            if (!joints[i].Tangent)
+            {
+                continue;
+            }
+            var (a, b) = (EntityOf(joints[i].A), EntityOf(joints[i].B));
+            var (from, to) = (run[a], run[b]);
+            if (from != to)
+            {
+                foreach (var id in ids.Where(id => run[id] == from))
+                {
+                    run[id] = to;
+                }
+            }
+            else if ((curves[a] is LineCurve ? a : curves[b] is LineCurve ? b : null) is { } line)
+            {
+                implied.Add(line);
+            }
+            else
+            {
+                loose.Add(i);
+            }
+        }
+        // A line's distance reads better than an arc's.
+        var distance = ids.GroupBy(id => run[id]).Select(g => g.FirstOrDefault(id => curves[id] is LineCurve && !implied.Contains(id)) ?? g.First());
+        return (distance.ToHashSet(StringComparer.Ordinal), implied, loose);
+    }
+
+    private static SketchCurve WithEnd(SketchCurve curve, string role, Vec2 p) => (curve, role) switch
+    {
+        (LineCurve l, "start") => l with { Start = p },
+        (LineCurve l, _) => l with { End = p },
+        (ArcCurve a, "start") => a with { StartAngle = AngleOf(a.Center, p) },
+        (ArcCurve a, _) => a with { EndAngle = AngleOf(a.Center, p) },
+        _ => curve,
+    };
 
     private static Vec2 End(SketchCurve curve, bool start) => curve switch
     {

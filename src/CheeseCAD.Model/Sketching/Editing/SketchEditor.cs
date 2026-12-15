@@ -1727,8 +1727,8 @@ public sealed partial class SketchEditor
     /// <summary>
     /// Solves after dimension values changed (<paramref name="changed"/>, by constraint id),
     /// moving as little as the constraints allow. First only the newest entity each changed
-    /// dimension measures may move: an offset copy follows its distance and the original
-    /// stays put. Failing that, every point is pulled towards where it is, and last comes a
+    /// dimension measures may move, then also what is joined to it: an offset copy follows
+    /// its distance and the original stays put. Failing that, every point is pulled towards where it is, and last comes a
     /// plain solve. Without <paramref name="changed"/> it is a plain solve.
     /// </summary>
     private static SketchSolution SolveSettled(
@@ -1751,11 +1751,29 @@ public sealed partial class SketchEditor
         if (free.Count > 0)
         {
             attempts.Add(new SolveSettle(Hold: order.Keys.Where(id => !free.Contains(id)).ToHashSet(StringComparer.Ordinal)));
+            // Arcs joined smoothly to the measured entity take their size from it, so the whole outline has to follow.
+            var outline = free.ToHashSet(StringComparer.Ordinal);
+            var links = constraints.Where(c => c is TangentConstraint || (c is CoincidentConstraint k && !k.A.EndsWith(".center", StringComparison.Ordinal) && !k.B.EndsWith(".center", StringComparison.Ordinal)))
+                .Select(c => References(c).Select(EntityOf).Where(order.ContainsKey).ToList())
+                .ToList();
+            while (links.FirstOrDefault(l => l.Any(outline.Contains) && !l.All(outline.Contains)) is { } link)
+            {
+                outline.UnionWith(link);
+            }
+            // Only if it is measured from something else; otherwise there is nothing to hold.
+            if (constraints.Where(c => changed.Contains(c.Id)).All(c => !References(c).Select(EntityOf).All(outline.Contains)))
+            {
+                attempts.Add(new SolveSettle(Hold: order.Keys.Where(id => !outline.Contains(id)).ToHashSet(StringComparer.Ordinal), Stay: true));
+            }
         }
         attempts.Add(new SolveSettle(Stay: true));
         foreach (var settle in attempts)
         {
-            var settled = SketchSolver.Solve(entities, constraints, values, settle: settle);
+            // Constraints among held entities are met already, and only look like conflicts when nothing in them can move.
+            var acting = settle.Hold is { } hold
+                ? constraints.Where(c => c is CoincidentConstraint or ConcentricConstraint || References(c).Any(r => order.ContainsKey(EntityOf(r)) && !hold.Contains(EntityOf(r)))).ToList()
+                : constraints;
+            var settled = SketchSolver.Solve(entities, acting, values, settle: settle);
             if (settled.Status != Sketch.SolveStatus.Success)
             {
                 continue;
@@ -1763,12 +1781,19 @@ public sealed partial class SketchEditor
             // Solve again from there for the real diagnostics (freedom, conflicts); it starts solved, so nothing moves.
             var at = entities.Select(e => settled.Curves.TryGetValue(e.Id, out var c) ? SketchEntity.FromCurve(e, c) : e).ToList();
             var solution = SketchSolver.Solve(at, constraints, values);
-            if (solution.Succeeded)
+            // The solver skips a constraint between held points even if it isn't met; then the second solve moves them.
+            if (solution.Succeeded && settle.Hold?.Any(id => Moved(settled.Curves[id], solution.Curves[id])) != true)
             {
                 return solution;
             }
         }
         return SketchSolver.Solve(entities, constraints, values);
+
+        static bool Moved(SketchCurve a, SketchCurve b)
+        {
+            static double Radius(SketchCurve c) => c is CircleCurve k ? k.Radius : 0;
+            return Points(a).Zip(Points(b)).Any(z => (z.First.Position - z.Second.Position).Length > 1e-6) || Math.Abs(Radius(a) - Radius(b)) > 1e-6;
+        }
     }
 
     private static bool Same(SketchCurve a, SketchCurve b)
@@ -1902,6 +1927,8 @@ public sealed partial class SketchEditor
                 return (a + b) * 0.5;
             case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
                 return (a + ClosestOnLine(line.Start, line.End, a)) * 0.5;
+            case DistanceDimension d when Gap(d) is var (a, b):
+                return (a + b) * 0.5;
             case HorizontalDistanceDimension or VerticalDistanceDimension when Pair(dimension) is var (a, b):
                 return (a + b) * 0.5;
             case RadiusDimension r when CurveOf(r.Curve) is { } c && Center(c) is { } center:
@@ -1913,6 +1940,18 @@ public sealed partial class SketchEditor
             default:
                 return null;
         }
+    }
+
+    /// <summary>Where a distance between concentric circles/arcs is shown: facing points on the two.</summary>
+    private (Vec2, Vec2)? Gap(DistanceDimension dimension)
+    {
+        static double? Radius(SketchCurve? c) => c is CircleCurve k ? k.Radius : (c as ArcCurve)?.Radius;
+        if (CurveOf(dimension.A) is not { } c1 || CurveOf(dimension.B) is not { } c2 || Radius(c1) is not { } r1 || Radius(c2) is not { } r2)
+        {
+            return null;
+        }
+        var (center, direction) = (Center(c1)!.Value, LabelSpot(c1).Outward);
+        return (center + direction * r1, center + direction * r2);
     }
 
     private (Vec2, Vec2)? Pair(SketchDimension dimension) => dimension switch
@@ -2001,6 +2040,11 @@ public sealed partial class SketchEditor
                     var foot = ClosestOnLine(line.Start, line.End, a);
                     var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
                     return Linear(a, foot, along, Perpendicular(along) * offset);
+                }
+            case DistanceDimension d when Gap(d) is var (a, b):
+                {
+                    var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
+                    return Linear(a, b, along, Perpendicular(along) * offset);
                 }
             case HorizontalDistanceDimension when Pair(dimension) is var (a, b):
                 return Linear(a, b, new Vec2(1, 0), new Vec2(0, Math.Max(a.Y, b.Y) - (a.Y + b.Y) / 2 + offset));

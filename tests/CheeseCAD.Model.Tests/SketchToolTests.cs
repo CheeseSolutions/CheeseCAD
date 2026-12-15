@@ -336,7 +336,7 @@ public sealed class SketchToolTests
         var before = outline.ToDictionary(id => id, id => Curve<LineCurve>(editor, id));
 
         var parameter = editor.Offset(2);
-        Assert.NotNull(parameter);
+        Assert.True(parameter is not null, editor.Message);
         Assert.True(editor.SetParameter(parameter, "6 mm"));
 
         foreach (var (id, line) in before)
@@ -368,6 +368,178 @@ public sealed class SketchToolTests
 
         Assert.NotNull(editor.Offset(-2));
         Near(new Vec2(2, 2), Curve<LineCurve>(editor, "e5").Start);
+    }
+
+    /// <summary>A round head (e1) on a neck: lines from its ends (e2, e4) that don't meet it smoothly, and a base (e3).</summary>
+    private static (Document Doc, SketchEditor Editor) Head()
+    {
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        Vec2 At(double degrees) => new Vec2(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)) * 9;
+        var (right, left) = (At(-40), At(220));
+        sketch.Entities =
+        [
+            new SketchArc { Id = "e1", Center = (0, 0), Radius = 9, StartAngle = -40, EndAngle = 220 },
+            new SketchLine { Id = "e2", Start = (left.X, left.Y), End = (-22, -15) },
+            new SketchLine { Id = "e3", Start = (-22, -15), End = (22, -15) },
+            new SketchLine { Id = "e4", Start = (22, -15), End = (right.X, right.Y) },
+        ];
+        sketch.Constraints =
+        [
+            new CoincidentConstraint { Id = "c1", A = "e1.end", B = "e2.start" },
+            new CoincidentConstraint { Id = "c2", A = "e2.end", B = "e3.start" },
+            new CoincidentConstraint { Id = "c3", A = "e3.end", B = "e4.start" },
+            new CoincidentConstraint { Id = "c4", A = "e4.end", B = "e1.start" },
+        ];
+        (sketch.NextEntityNumber, sketch.NextConstraintNumber) = (5, 5);
+        return (doc, new SketchEditor(doc, sketch.Id));
+    }
+
+    [Theory]
+    [InlineData(2, "0.5 mm", 9.5)]
+    [InlineData(-2, "0.5 mm", 8.5)]
+    public void Offset_joins_lines_to_an_arc_at_a_sharp_corner(double distance, string changed, double radius)
+    {
+        var (_, editor) = Head();
+        Select(editor, "e1", "e2", "e3", "e4");
+        var dof = editor.Solution.DegreesOfFreedom;
+
+        var parameter = editor.Offset(distance);
+        Assert.True(parameter is not null, editor.Message);
+
+        void Joined(double expected)
+        {
+            var head = Curve<ArcCurve>(editor, "e5");
+            Assert.Equal(expected, head.Radius, Tolerance);
+            Near(head.End, Curve<LineCurve>(editor, "e6").Start);
+            Near(head.Start, Curve<LineCurve>(editor, "e8").End);
+            Assert.True(head.Start.X > 0 && head.Start.Y < 0 && head.End.X < 0 && head.End.Y < 0);
+            Assert.True(editor.Solution.Succeeded);
+            Assert.Empty(editor.Solution.Redundant);
+            Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+            // The original stays.
+            Assert.Equal(9, Curve<ArcCurve>(editor, "e1").Radius, Tolerance);
+        }
+        Joined(9 + distance);
+        Assert.True(editor.SetParameter(parameter, changed), editor.Message);
+        Joined(radius);
+        // The head's distance has a label like the others.
+        var gap = Assert.Single(editor.Feature.Constraints.OfType<DistanceDimension>(), d => d is { A: "e5", B: "e1" });
+        Assert.Contains(editor.Annotations(Pixel), a => a.Item.Ref == gap.Id && a.Text.Contains("0.5"));
+    }
+
+    [Fact]
+    public void Offset_of_a_figure_with_smooth_and_sharp_arcs_stays_one_outline()
+    {
+        // A head with sharp corners at the neck and arms ending in round hands, like a gingerbread man.
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        static Vec2 Polar(double degrees, double r) => new Vec2(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)) * r;
+        var neck = Polar(220, 9);
+        var shoulder = neck + Polar(211, 15);
+        var hand = shoulder + Polar(301, 5);
+        var wrist = shoulder + Polar(301, 10);
+        var waist = wrist + Polar(31, 8);
+        SketchLine Segment(string id, Vec2 a, Vec2 b) => new() { Id = id, Start = (a.X, a.Y), End = (b.X, b.Y) };
+        static Vec2 Flip(Vec2 p) => new(-p.X, p.Y);
+        sketch.Entities =
+        [
+            new SketchArc { Id = "e1", Center = (0, 0), Radius = 9, StartAngle = -40, EndAngle = 220 },
+            Segment("e2", neck, shoulder),
+            new SketchArc { Id = "e3", Center = (hand.X, hand.Y), Radius = 5, StartAngle = 121, EndAngle = 301 },
+            Segment("e4", wrist, waist),
+            Segment("e5", waist, Flip(waist)),
+            Segment("e6", Flip(waist), Flip(wrist)),
+            new SketchArc { Id = "e7", Center = (-hand.X, hand.Y), Radius = 5, StartAngle = -121, EndAngle = 59 },
+            Segment("e8", Flip(shoulder), Flip(neck)),
+        ];
+        sketch.NextEntityNumber = 9;
+        for (var i = 1; i <= 8; i++)
+        {
+            sketch.Constraints.Add(new CoincidentConstraint { Id = sketch.NewConstraintId(), A = $"e{i}.end", B = $"e{i % 8 + 1}.start" });
+        }
+        foreach (var (line, arc) in new[] { ("e2", "e3"), ("e4", "e3"), ("e6", "e7"), ("e8", "e7") })
+        {
+            sketch.Constraints.Add(new TangentConstraint { Id = sketch.NewConstraintId(), A = line, B = arc });
+        }
+        var editor = new SketchEditor(doc, sketch.Id);
+        var before = editor.Solution.Curves.ToDictionary();
+        Select(editor, [.. before.Keys]);
+
+        var dof = editor.Solution.DegreesOfFreedom;
+        var parameter = editor.Offset(2);
+        Assert.True(parameter is not null, editor.Message);
+        Assert.True(editor.SetParameter(parameter, "0.5 mm"), editor.Message);
+
+        for (var i = 9; i <= 16; i++)
+        {
+            Vec2 End(int n, string role) => SketchGeometry.Points(editor.Solution.Curves[$"e{n}"]).First(x => x.Role == role).Position;
+            Near(End(i, "end"), End(i == 16 ? 9 : i + 1, "start"));
+        }
+        Assert.Equal(9.5, Curve<ArcCurve>(editor, "e9").Radius, Tolerance);
+        Assert.Equal(5.5, Curve<ArcCurve>(editor, "e11").Radius, Tolerance);
+        Assert.Equal(5.5, Curve<ArcCurve>(editor, "e15").Radius, Tolerance);
+        Assert.Empty(editor.Solution.Redundant);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+        foreach (var (id, curve) in before)
+        {
+            foreach (var ((_, was), (_, now)) in SketchGeometry.Points(curve).Zip(SketchGeometry.Points(editor.Solution.Curves[id])))
+            {
+                Near(was, now);
+            }
+        }
+    }
+
+    [Fact]
+    public void Offset_circle_follows_the_parameter()
+    {
+        var (_, editor) = NewSketch();
+        editor.Tool = SketchTool.Circle;
+        Click(editor, 0, 0);
+        Click(editor, 10, 0);
+        Select(editor, "e1");
+
+        var parameter = editor.Offset(2);
+        Assert.True(parameter is not null, editor.Message);
+        Assert.True(editor.SetParameter(parameter, "3 mm"));
+
+        Assert.Equal(10, Curve<CircleCurve>(editor, "e1").Radius, Tolerance);
+        Assert.Equal(13, Curve<CircleCurve>(editor, "e2").Radius, Tolerance);
+    }
+
+    [Fact]
+    public void Offset_of_a_slot_needs_one_distance()
+    {
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        sketch.Entities =
+        [
+            new SketchLine { Id = "e1", Start = (0, 0), End = (20, 0) },
+            new SketchArc { Id = "e2", Center = (20, 5), Radius = 5, StartAngle = -90, EndAngle = 90 },
+            new SketchLine { Id = "e3", Start = (20, 10), End = (0, 10) },
+            new SketchArc { Id = "e4", Center = (0, 5), Radius = 5, StartAngle = 90, EndAngle = 270 },
+        ];
+        sketch.NextEntityNumber = 5;
+        for (var i = 1; i <= 4; i++)
+        {
+            var next = i % 4 + 1;
+            sketch.Constraints.Add(new CoincidentConstraint { Id = sketch.NewConstraintId(), A = $"e{i}.end", B = $"e{next}.start" });
+            sketch.Constraints.Add(new TangentConstraint { Id = sketch.NewConstraintId(), A = $"e{i}", B = $"e{next}" });
+        }
+        var editor = new SketchEditor(doc, sketch.Id);
+        Select(editor, "e1", "e2", "e3", "e4");
+
+        var dof = editor.Solution.DegreesOfFreedom;
+        var parameter = editor.Offset(2);
+        Assert.True(parameter is not null, editor.Message);
+        Assert.Single(editor.Feature.Constraints.OfType<DistanceDimension>());
+        Assert.True(editor.SetParameter(parameter, "1 mm"), editor.Message);
+        Assert.Equal(6, Curve<ArcCurve>(editor, "e6").Radius, Tolerance);
+        Assert.Equal(6, Curve<ArcCurve>(editor, "e8").Radius, Tolerance);
+        Assert.Empty(editor.Solution.Redundant);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+        Near(new Vec2(20, 0), Curve<LineCurve>(editor, "e1").End);
+        Assert.Equal(5, Curve<ArcCurve>(editor, "e2").Radius, Tolerance);
     }
 
     [Fact]
