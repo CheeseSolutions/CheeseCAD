@@ -1550,16 +1550,15 @@ public sealed partial class SketchEditor
             Changed?.Invoke();
             return false;
         }
-        return Change("Construction", (_, entities, _) =>
+        // Moves nothing, so it also works in a sketch that can't be solved at the moment.
+        _commit("Construction", () =>
         {
-            for (var i = 0; i < entities.Count; i++)
-            {
-                if (ids.Contains(entities[i].Id))
-                {
-                    entities[i] = entities[i] with { Construction = !entities[i].Construction };
-                }
-            }
+            var f = Feature;
+            f.Entities = [.. f.Entities.Select(e => ids.Contains(e.Id) ? e with { Construction = !e.Construction } : e)];
         });
+        Message = null;
+        Refresh();
+        return true;
     }
 
     private static string EntityOf(string reference) => reference.IndexOf('.') is var dot and >= 0 ? reference[..dot] : reference;
