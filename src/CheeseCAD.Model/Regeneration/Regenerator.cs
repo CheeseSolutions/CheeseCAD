@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CheeseCAD.Kernel;
+using CheeseCAD.Model.Features;
 using CheeseCAD.Model.Serialization;
 
 namespace CheeseCAD.Model.Regeneration;
@@ -81,7 +82,9 @@ public sealed class Regenerator
                 try
                 {
                     var context = new FeatureContext(feature.Id, parameters, attachments);
-                    state = feature.Execute(context, state);
+                    var result = feature.Execute(context, state);
+                    CheckBodies(context, feature, state, result);
+                    state = result;
                     status = context.Warnings.Count == 0
                         ? new FeatureStatus(feature.Id, feature.Name, FeatureState.Ok, null, watch.Elapsed, false)
                         : new FeatureStatus(feature.Id, feature.Name, FeatureState.Warning, string.Join(" ", context.Warnings), watch.Elapsed, false);
@@ -107,6 +110,38 @@ public sealed class Regenerator
             state = state with { Bodies = [.. state.Bodies.Select(b => names.TryGetValue(b.Id, out var name) ? b.Renamed(name) : b)] };
         }
         return new RegenResult(state, statuses) { StatesAfter = after };
+    }
+
+    /// <summary>
+    /// The kernel can report success and still return a broken solid. One without a sensible volume fails the feature;
+    /// one with bad geometry is kept (it often still works) but reported.
+    /// </summary>
+    private static void CheckBodies(FeatureContext context, Feature feature, ModelState before, ModelState after)
+    {
+        foreach (var body in after.Bodies)
+        {
+            var old = before.FindBody(body.Id)?.Shape;
+            if (ReferenceEquals(old, body.Shape))
+            {
+                continue;
+            }
+            // An imported body may be an open surface to begin with; that isn't the feature's doing.
+            if (!HasVolume(body.Shape) && feature is not ImportFeature && (old is null || HasVolume(old)))
+            {
+                throw new ModelException($"{feature.DisplayType} doesn't give a solid body here. Try a different size or selection.");
+            }
+            if (!body.Shape.IsValid && old?.IsValid != false)
+            {
+                context.Warn($"{feature.DisplayType} left broken geometry on {body.Name}: later features or an export may fail. Try a different size or selection.");
+            }
+        }
+    }
+
+    private static bool HasVolume(Shape shape)
+    {
+        var (volume, size) = (shape.Volume, shape.Bounds.Size);
+        // An inside-out solid fills all of space: the kernel's "infinite" is 1e100.
+        return size.Length < 1e7 && volume > 1e-9 && volume <= size.X * size.Y * size.Z * 1.001;
     }
 
     private static string CacheKey(string previous, Feature feature, ParameterValues parameters)

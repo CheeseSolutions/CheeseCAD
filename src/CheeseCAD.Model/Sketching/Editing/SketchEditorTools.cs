@@ -144,6 +144,19 @@ public sealed partial class SketchEditor
         _ => constraint,
     };
 
+    /// <summary>
+    /// Drops what depends on a line's length (equal lines, midpoints) before a tool changes it; keeping it would resize
+    /// the other lines too. Lines that were equal through this one stay equal to each other.
+    /// </summary>
+    private static void DropLength(SketchFeature f, List<SketchConstraint> constraints, string line)
+    {
+        constraints.RemoveAll(c => c is MidpointConstraint m && m.Line == line);
+        var equal = constraints.OfType<EqualConstraint>().Where(c => c.A == line || c.B == line).ToList();
+        var others = equal.Select(c => c.A == line ? c.B : c.A).Where(id => id != line).Distinct(StringComparer.Ordinal).ToList();
+        constraints.RemoveAll(c => c is EqualConstraint e && equal.Contains(e));
+        constraints.AddRange(others.Skip(1).Select(id => new EqualConstraint { Id = f.NewConstraintId(), A = others[0], B = id }));
+    }
+
     private static void DropOn(List<SketchConstraint> constraints, params string[] references) =>
         constraints.RemoveAll(c => References(c).Any(references.Contains));
 
@@ -335,6 +348,8 @@ public sealed partial class SketchEditor
             Replace(entities, plan.Line2, plan.Ref2.EndsWith(".end", StringComparison.Ordinal) ? line2 with { End = plan.T2 } : line2 with { Start = plan.T2 });
             // Whatever held the sharp corner no longer applies.
             DropOn(constraints, plan.Ref1, plan.Ref2);
+            DropLength(f, constraints, plan.Line1);
+            DropLength(f, constraints, plan.Line2);
             var id = f.NewEntityId();
             entities.Add(ArcEntity(id, plan.Arc));
             var (atStart, atEnd) = plan.ArcStartsAtT1 ? (plan.Ref1, plan.Ref2) : (plan.Ref2, plan.Ref1);
@@ -390,12 +405,14 @@ public sealed partial class SketchEditor
                         {
                             Replace(entities, id, l with { End = At(prev.T) });
                             DropOn(constraints, $"{id}.end");
+                            DropLength(f, constraints, id);
                             constraints.Add(On(f, $"{id}.end", prev.Other));
                         }),
                         (null, not null) => new TrimPlanResult(id, new LineCurve(l.Start, At(next.T)), (f, entities, constraints) =>
                         {
                             Replace(entities, id, l with { Start = At(next.T) });
                             DropOn(constraints, $"{id}.start");
+                            DropLength(f, constraints, id);
                             constraints.Add(On(f, $"{id}.start", next.Other));
                         }),
                         _ => new TrimPlanResult(id, new LineCurve(At(prev.T), At(next.T)), (f, entities, constraints) =>
@@ -403,6 +420,7 @@ public sealed partial class SketchEditor
                             var piece = f.NewEntityId();
                             Replace(entities, id, l with { End = At(prev.T) });
                             entities.Add(EntityFor(piece, new LineCurve(At(next.T), l.End), IsConstruction(id)));
+                            DropLength(f, constraints, id);
                             for (var i = 0; i < constraints.Count; i++)
                             {
                                 constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
@@ -535,6 +553,7 @@ public sealed partial class SketchEditor
             Replace(entities, plan.Id, plan.Role == "end" ? line with { End = plan.To } : line with { Start = plan.To });
             var end = $"{plan.Id}.{plan.Role}";
             DropOn(constraints, end);
+            DropLength(f, constraints, plan.Id);
             constraints.Add(new PointOnConstraint { Id = f.NewConstraintId(), Point = end, Curve = plan.Other });
         });
         if (ok)

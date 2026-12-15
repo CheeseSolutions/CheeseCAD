@@ -13,6 +13,9 @@ public abstract class EdgeFeature : Feature
     /// <summary>Role name of the faces the feature creates, e.g. "fillet".</summary>
     protected abstract string Role { get; }
 
+    /// <summary>The radius or distance.</summary>
+    protected abstract double Size(FeatureContext context);
+
     protected abstract OperationResult Apply(FeatureContext context, Shape shape, IReadOnlyCollection<int> edges);
 
     public override ModelState Execute(FeatureContext context, ModelState state)
@@ -26,7 +29,24 @@ public abstract class EdgeFeature : Feature
         {
             var body = state.GetBody(group.Key);
             var indices = group.Select(e => e.Index).Distinct().ToList();
-            var result = Apply(context, body.Shape, indices);
+            OperationResult result;
+            try
+            {
+                result = Apply(context, body.Shape, indices);
+            }
+            catch (KernelException e) when (e.Message.StartsWith("Standard_", StringComparison.Ordinal))
+            {
+                // The kernel's own words ("ChFi3d_Builder:only 2 faces") mean nothing to a user.
+                throw new ModelException($"{DisplayType} can't be made on these edges: try a smaller size, or fewer edges at once.");
+            }
+            // Where the size doesn't fit, the kernel may "succeed" and lose or add whole parts of the body. Broken
+            // geometry alone is only a warning (see Regenerator): the body is often still usable.
+            var size = Size(context);
+            var limit = 10 * size * size * group.Sum(e => e.Info.Length) + 1;
+            if (Math.Abs(result.Shape.Volume - body.Shape.Volume) > limit && !result.Shape.IsValid)
+            {
+                throw new ModelException($"{DisplayType} doesn't fit on these edges: try a smaller size.");
+            }
             var extra = new Dictionary<int, IEnumerable<string>>();
             foreach (var edge in indices)
             {
@@ -50,6 +70,8 @@ public sealed class FilletFeature : EdgeFeature
 
     public Expr Radius { get; set; } = 1;
 
+    protected override double Size(FeatureContext context) => context.Length(Radius);
+
     protected override OperationResult Apply(FeatureContext context, Shape shape, IReadOnlyCollection<int> edges) =>
         shape.Fillet(edges, context.Length(Radius));
 }
@@ -61,6 +83,8 @@ public sealed class ChamferFeature : EdgeFeature
     protected override string Role => "chamfer";
 
     public Expr Distance { get; set; } = 1;
+
+    protected override double Size(FeatureContext context) => context.Length(Distance);
 
     protected override OperationResult Apply(FeatureContext context, Shape shape, IReadOnlyCollection<int> edges) =>
         shape.Chamfer(edges, context.Length(Distance));
@@ -89,7 +113,15 @@ public sealed class ShellFeature : Feature
             throw new ModelException("Shell: the open faces must all be on one body.");
         }
         var body = state.GetBody(bodies[0]);
-        var result = body.Shape.Shell([.. faces.Select(f => f.Index).Distinct()], context.Length(Thickness));
+        OperationResult result;
+        try
+        {
+            result = body.Shape.Shell([.. faces.Select(f => f.Index).Distinct()], context.Length(Thickness));
+        }
+        catch (KernelException e) when (e.Message.StartsWith("Standard_", StringComparison.Ordinal))
+        {
+            throw new ModelException("Shell can't be made here: try a thinner wall, or other faces to open.");
+        }
         var names = Body.NameFaces(result, [body.FaceNames], context.FeatureId, fallbackRole: "inner");
         return state.WithBody(body.With(result.Shape, names));
     }
@@ -112,6 +144,10 @@ public sealed class CombineFeature : Feature
             throw new ModelException("Combine needs Join, Cut or Intersect.");
         }
         var target = state.GetBody(Target);
+        if (Tools.Contains(Target))
+        {
+            throw new ModelException($"Combine: {target.Name} can't be both the target and a tool.");
+        }
         var op = Operation switch
         {
             FeatureOperation.Join => BooleanOp.Fuse,
@@ -128,7 +164,9 @@ public sealed class CombineFeature : Feature
                 state = state.WithoutBody(toolId);
             }
         }
-        return state.WithBody(target.With(shape, names));
+        return shape.Count(TopologyKind.Solid) == 0
+            ? throw new ModelException($"Combine: nothing of {target.Name} would be left.")
+            : state.WithBody(target.With(shape, names));
     }
 }
 

@@ -6,6 +6,7 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
@@ -175,6 +176,13 @@ int32_t cc_boolean(int32_t op, const cc_shape* object, const cc_shape* tool, cc_
         algo->Build();
         if (!algo->IsDone() || algo->HasErrors()) {
             return fail(CC_ERR_GEOMETRY, "boolean operation failed");
+        }
+
+        // Merging faces walks their edges; on broken geometry that walk may never end, allocating all the way. The
+        // result can look valid when the input wasn't, so check both.
+        const auto valid = [](const TopoDS_Shape& s) { return BRepCheck_Analyzer(s).IsValid(); };
+        if (!valid(object->shape) || !valid(tool->shape) || !valid(algo->Shape())) {
+            return finish(algo->Shape(), historyOf({object->shape, tool->shape}, *algo, algo->Shape()), out, history);
         }
 
         // Merge coplanar/co-cylindrical faces left behind by the boolean.

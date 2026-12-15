@@ -10,6 +10,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBndLib.hxx>
@@ -261,6 +262,10 @@ int32_t cc_fuse_faces(const cc_shape* const* faces, int32_t count, cc_shape** ou
         fuse.Build();
         if (!fuse.IsDone() || fuse.HasErrors()) {
             return fail(CC_ERR_GEOMETRY, "could not unite profile regions");
+        }
+        // Merging walks the faces' edges, which may never end on broken geometry (see cc_boolean).
+        if (!BRepCheck_Analyzer(fuse.Shape()).IsValid()) {
+            return output(fuse.Shape(), out);
         }
         // Merge faces but keep edges, so every edge still maps to one sketch entity.
         ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), Standard_False, Standard_True, Standard_False);

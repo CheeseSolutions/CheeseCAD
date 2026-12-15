@@ -174,12 +174,28 @@ public static class SketchSolver
             var conflicting = result.Conflicting.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
             var redundant = result.Redundant.Select(t => tags.GetValueOrDefault(t, "?")).Distinct().ToList();
             var (freePoints, freeEntities) = Freedom(result.FreeParams);
-            return new SketchSolution(ReadBack(), result.Status, result.DegreesOfFreedom, conflicting, redundant)
+            var curves = ReadBack();
+            // The solver can diverge to NaN and still report success. Those numbers must never reach the document.
+            var status = curves.Values.All(IsFinite) ? result.Status : SolveStatus.Failed;
+            if (status != result.Status)
+            {
+                curves = _start;
+            }
+            return new SketchSolution(curves, status, result.DegreesOfFreedom, conflicting, redundant)
             {
                 FreePoints = freePoints,
                 FreeEntities = freeEntities,
             };
         }
+
+        private static bool IsFinite(SketchCurve curve) => curve switch
+        {
+            LineCurve l => double.IsFinite(l.Start.X + l.Start.Y + l.End.X + l.End.Y),
+            CircleCurve c => double.IsFinite(c.Center.X + c.Center.Y + c.Radius),
+            ArcCurve a => double.IsFinite(a.Center.X + a.Center.Y + a.Radius + a.StartAngle + a.EndAngle),
+            PointCurve p => double.IsFinite(p.Position.X + p.Position.Y),
+            _ => true,
+        };
 
         // ------------------------------------------------------------ points and references
 

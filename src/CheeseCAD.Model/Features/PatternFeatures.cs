@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using CheeseCAD.Kernel;
 using CheeseCAD.Model.Expressions;
 using CheeseCAD.Model.References;
@@ -78,6 +79,7 @@ public sealed class PatternFeature : Feature
     public bool Flip { get; set; }
 
     /// <summary>Fuse the copies into the original body (else each copy is a new body).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)] // "false" isn't the default here: leaving it out would read back as true
     public bool Join { get; set; } = true;
 
     public override ModelState Execute(FeatureContext context, ModelState state)
@@ -123,6 +125,7 @@ public sealed class MirrorFeature : Feature
     public PlaneRef Plane { get; set; } = PlaneRef.YZ;
 
     /// <summary>Fuse the mirror image into the original body (else it's a new body).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)] // "false" isn't the default here: leaving it out would read back as true
     public bool Join { get; set; } = true;
 
     public override ModelState Execute(FeatureContext context, ModelState state)

@@ -1135,10 +1135,11 @@ public sealed class MainWindow : Window
         _consumed = null;
         // Indices may now point at different topology; keep only whole-body selections that still exist.
         _selection.RemoveWhere(s => s.Kind != PickKind.Body || s.Body >= _session.Bodies.Count);
+        // First: it knows what's hidden, which the tool and the scene ask for.
+        _browser.Update(_session);
         _panelTool?.OnRebuilt();
         UpdateScene();
         _viewport.SetHighlights(new Highlights(null, [.. _panelTool?.Highlighted ?? _selection]));
-        _browser.Update(_session);
         _parameters.Update(_session);
         _timeline.Update(_session);
         _properties.ShowSelection(_session, _selection);
