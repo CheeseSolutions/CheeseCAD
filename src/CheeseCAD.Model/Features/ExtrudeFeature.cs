@@ -18,7 +18,7 @@ public enum ExtentKind
 /// Extrudes sketch profiles along the sketch normal. Faces it creates are named
 /// <c>{id}/start</c>, <c>{id}/end</c> and <c>{id}/side/{sketch entity}</c>.
 /// </summary>
-public sealed class ExtrudeFeature : Feature
+public sealed class ExtrudeFeature : Feature, IBodyOperation
 {
     public override string DisplayType => "Extrude";
 
@@ -34,6 +34,9 @@ public sealed class ExtrudeFeature : Feature
     public FeatureOperation Operation { get; set; } = FeatureOperation.NewBody;
     /// <summary>Bodies to join/cut/intersect; empty means every body the extrusion touches.</summary>
     public List<string> Participants { get; set; } = [];
+
+    /// <inheritdoc/>
+    public List<string>? ExcludedBodies { get; set; }
 
     public override ModelState Execute(FeatureContext context, ModelState state)
     {
@@ -69,7 +72,7 @@ public sealed class ExtrudeFeature : Feature
 
         var result = profile.Prism(normal * length);
         var names = ProfileSweep.Names(context, result, entities, length < 0);
-        return SolidOperation.Apply(context, state, result.Shape, names, Operation, Participants);
+        return SolidOperation.Apply(context, state, result.Shape, names, this);
     }
 }
 
