@@ -34,6 +34,19 @@ public sealed class ParametersPanel : UserControl
         _newName.MinWidth = 70;
         _newExpression = Box("= expression, Enter to add");
         _newSuggestions = new ReferenceSuggestions(_newExpression, () => Referable(_newName.Text?.Trim() ?? ""));
+        var check = _newSuggestions.AfterTyping(() => ShowProblem(NewProblem()));
+        foreach (var box in new[] { _newName, _newExpression })
+        {
+            box.TextChanged += (_, _) =>
+            {
+                check.Stop();
+                // Not for the app clearing the boxes.
+                if (box.IsFocused && box.Text?.Length > 0)
+                {
+                    check.Start();
+                }
+            };
+        }
         _newName.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -167,7 +180,7 @@ public sealed class ParametersPanel : UserControl
     }
 
     private IReadOnlyList<(string Name, string Value)> Referable(string name) =>
-        _session is null ? [] : [.. _session.Document.ReferableParameters(name).Select(n => (n, ValueText(n)))];
+        _session is null ? [] : ReferenceSuggestions.Parameters(_session.Document, name);
 
     private string ValueText(string name) => _values.All.TryGetValue(name, out var value) ? value.ToString() : "?";
 
@@ -176,7 +189,30 @@ public sealed class ParametersPanel : UserControl
     private void ClearNew()
     {
         _newName.Text = "";
-        _newSuggestions.SetText("");
+        _newExpression.Text = "";
+    }
+
+    /// <summary>What is wrong with the row so far, leaving out what isn't typed yet.</summary>
+    private string? NewProblem()
+    {
+        var name = _newName.Text?.Trim() ?? "";
+        var expression = _newExpression.Text?.Trim() ?? "";
+        if (name.Length > 0 && NameProblem(name) is { } problem)
+        {
+            return problem;
+        }
+        try
+        {
+            if (expression.Length > 0)
+            {
+                _session!.Document.EvaluateParameters().Evaluate(expression);
+            }
+            return null;
+        }
+        catch (Exception e) when (e is ModelException or ExpressionException)
+        {
+            return e.Message;
+        }
     }
 
     private void CancelNewOnEscape(KeyEventArgs e)
@@ -248,19 +284,29 @@ public sealed class ParametersPanel : UserControl
         }
     }
 
+    /// <summary>Why <paramref name="name"/> can't be <paramref name="expression"/> (syntax, unknown names, cycles, units), or null.</summary>
+    private string? ExpressionProblem(string name, string expression)
+    {
+        try
+        {
+            var trial = new Parameter { Name = name, Expression = expression };
+            ParameterEvaluator.Evaluate([.. _session!.Document.Parameters.Where(p => p.Name != name), trial]);
+            return null;
+        }
+        catch (Exception e) when (e is ModelException or ExpressionException)
+        {
+            // Some messages name the parameter already.
+            return e.Message.StartsWith("Parameter", StringComparison.Ordinal) ? e.Message : $"{name}: {e.Message}";
+        }
+    }
+
     private bool Change(string undoName, string name, string expression)
     {
         var session = _session!;
-        // Validate on a copy first so a bad expression never reaches the document.
-        try
+        // Validate first so a bad expression never reaches the document.
+        if (ExpressionProblem(name, expression) is { } problem)
         {
-            var trial = Document.FromJson(session.Document.ToJson());
-            trial.SetParameter(name, expression);
-            trial.EvaluateParameters();
-        }
-        catch (Exception e) when (e is ModelException or ExpressionException or System.Text.Json.JsonException)
-        {
-            Report($"{name}: {e.Message}");
+            Report(problem);
             return false;
         }
         session.Edit(undoName, d => d.SetParameter(name, expression));
@@ -276,7 +322,7 @@ public sealed class ParametersPanel : UserControl
         private readonly ContentControl _nameCell = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _label;
         private readonly TextBox _box = Box();
-        private readonly ReferenceSuggestions _suggestions;
+        private readonly DispatcherTimer _check;
         private readonly TextBlock _value;
         private string _expression = "";
         private string _result = "";
@@ -304,8 +350,17 @@ public sealed class ParametersPanel : UserControl
             };
             _nameCell.Content = _label;
             _box.MinWidth = 60;
-            _suggestions = new ReferenceSuggestions(_box, () => panel.Referable(name));
-            View = RowGrid(_nameCell, _suggestions.View, _value);
+            var suggestions = new ReferenceSuggestions(_box, () => panel.Referable(name));
+            _check = suggestions.AfterTyping(Check);
+            _box.TextChanged += (_, _) =>
+            {
+                _check.Stop();
+                if (_box.IsFocused && _box.Text != _expression)
+                {
+                    _check.Start();
+                }
+            };
+            View = RowGrid(_nameCell, suggestions.View, _value);
 
             _label.DoubleTapped += (_, e) =>
             {
@@ -383,8 +438,9 @@ public sealed class ParametersPanel : UserControl
         {
             if (_box.Text != _expression)
             {
-                _suggestions.SetText(_expression);
+                _box.Text = _expression;
             }
+            _check.Stop();
             MarkWrong(null);
         }
 
@@ -397,9 +453,19 @@ public sealed class ParametersPanel : UserControl
             ToolTip.SetTip(_value, problem is null ? null : $"{problem}\nStill {_expression}. Esc in the box brings it back.");
         }
 
+        /// <summary>Says whether what's typed so far works, without applying it.</summary>
+        private void Check()
+        {
+            var text = _box.Text?.Trim() ?? "";
+            var problem = text.Length == 0 ? null : _panel.ExpressionProblem(Name, text);
+            MarkWrong(problem);
+            _panel.ShowProblem(problem);
+        }
+
         /// <summary>Applies the typed expression; a bad one stays in the box, marked, to be corrected.</summary>
         private bool Commit()
         {
+            _check.Stop();
             var text = _box.Text?.Trim() ?? "";
             if (text.Length == 0 || text == _expression)
             {

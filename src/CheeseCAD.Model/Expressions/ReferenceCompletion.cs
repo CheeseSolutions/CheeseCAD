@@ -9,8 +9,8 @@ public sealed record ReferenceCompletion(int Start, int Length, IReadOnlyList<st
 {
     /// <summary>
     /// Completions at <paramref name="caret"/>, or null if there are none or a name can't go there (after a number or
-    /// another value). Names starting with the typed text come first, then those containing it; with nothing typed yet,
-    /// all of them if <paramref name="all"/>.
+    /// another value). Names starting with the typed text come first, then those containing it. With
+    /// <paramref name="all"/>, every name if nothing is typed yet or the name there is already a parameter (to swap it).
     /// </summary>
     public static ReferenceCompletion? At(string text, int caret, IEnumerable<string> names, bool all = false)
     {
@@ -45,6 +45,10 @@ public sealed record ReferenceCompletion(int Start, int Length, IReadOnlyList<st
         }
         var word = text[start..end];
         var known = names.ToList();
+        if (all && known.Contains(word))
+        {
+            typed = "";
+        }
         var matches = known
             .Where(n => n != word && n.Contains(typed, StringComparison.OrdinalIgnoreCase))
             .OrderBy(n => n.StartsWith(typed, StringComparison.OrdinalIgnoreCase) ? 0 : 1)

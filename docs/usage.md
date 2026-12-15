@@ -8,9 +8,10 @@ Rename) to rename it: every expression in the design that uses it follows, but s
 nothing uses; otherwise it says what still does. Drag a name (or right-click ▸ Move up / Move down)
 to reorder; the order doesn't affect the values.
 
-While typing an expression, matching parameters are listed under the box: Up/Down chooses, Tab, Enter
-or a click fills one in, Ctrl+Space lists them all. Enter applies the expression, Esc cancels it. One
-that doesn't work keeps the old value and is marked ⚠ until you correct or cancel it.
+While typing an expression (here, in a feature's dialog or for a sketch size), matching parameters
+are listed under the box: Up/Down chooses, Tab, Enter or a click fills one in, Ctrl+Space lists
+them all. Here, Enter applies the expression and Esc cancels it. One that doesn't work keeps the
+old value and is marked ⚠ until you correct or cancel it.
 
 Commands are on the ribbon (SOLID, SKETCH while editing a sketch, INSPECT), in the
 menus, and on right click in the viewport.

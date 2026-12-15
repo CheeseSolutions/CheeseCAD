@@ -75,5 +75,6 @@ public sealed class ParameterListTests
         Assert.True(ReferenceCompletion.At("sin", 3, ["sinkDepth"])!.Complete);
         Assert.False(ReferenceCompletion.At("wal", 3, ["wall", "wallOuter"])!.Complete);
         Assert.Equal(["wall", "w"], ReferenceCompletion.At("2 * ", 4, ["wall", "w"], all: true)!.Names);
+        Assert.Equal(["lip"], ReferenceCompletion.At("wall", 4, ["wall", "lip"], all: true)!.Names);
     }
 }

@@ -4,6 +4,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using CheeseCAD.Model;
 using CheeseCAD.Model.Expressions;
 using CheeseSolutions.Avalonia;
 
@@ -23,7 +25,6 @@ internal sealed class ReferenceSuggestions
     private readonly Popup _popup;
     private ReferenceCompletion? _completion;
     private int _selected = -1;
-    private bool _applying;
 
     /// <param name="parameters">The names that make sense here, with their values to show.</param>
     public ReferenceSuggestions(TextBox box, Func<IReadOnlyList<(string Name, string Value)>> parameters)
@@ -57,26 +58,65 @@ internal sealed class ReferenceSuggestions
                 Close();
             }
         };
-        box.TextChanged += (_, _) =>
+        // Only what the user types suggests anything, not text set by the app; the box has handled both events by now.
+        box.AddHandler(InputElement.TextInputEvent, (_, e) =>
         {
-            if (box.IsFocused && !_applying)
+            // Esc may arrive as text too.
+            if (e.Text is { Length: > 0 } text && !char.IsControl(text[0]))
             {
                 Show(all: false);
             }
-        };
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key is Key.Back or Key.Delete)
+            {
+                Show(all: false);
+            }
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         box.LostFocus += (_, _) => Close();
     }
 
     /// <summary>The box with its list, to put in the layout.</summary>
     public Control View { get; }
 
-    /// <summary>Sets the box's text without suggesting anything for it.</summary>
-    public void SetText(string text)
+    /// <summary>The open list uses this key; a box with its own tunnelling key handler leaves it alone.</summary>
+    public bool Takes(Key key) => _popup.IsOpen && (key is Key.Escape or Key.Up or Key.Down || (key is Key.Enter or Key.Tab && _selected >= 0));
+
+    /// <summary>A name is half typed and the list offers ways to finish it: too early to call it unknown.</summary>
+    public bool Choosing => _popup.IsOpen && _completion is { Complete: false };
+
+    /// <summary>The design's parameters that <paramref name="name"/> (or, without one, anything else) can refer to, with their values.</summary>
+    public static IReadOnlyList<(string Name, string Value)> Parameters(Document document, string name = "")
     {
-        _applying = true;
-        _box.Text = text;
-        _applying = false;
-        Close();
+        ParameterValues values;
+        try
+        {
+            values = document.EvaluateParameters();
+        }
+        catch (Exception e) when (e is ModelException or ExpressionException)
+        {
+            values = ParameterValues.Empty;
+        }
+        return [.. document.ReferableParameters(name).Select(n => (n, values.All.TryGetValue(n, out var v) ? v.ToString() : "?"))];
+    }
+
+    /// <summary>
+    /// Runs <paramref name="check"/> shortly after the last change to the box, once no name is being chosen. The timer
+    /// is returned so that committing can stop it.
+    /// </summary>
+    public DispatcherTimer AfterTyping(Action check)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        timer.Tick += (_, _) =>
+        {
+            if (!Choosing)
+            {
+                timer.Stop();
+                check();
+            }
+        };
+        return timer;
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
@@ -164,7 +204,8 @@ internal sealed class ReferenceSuggestions
             return;
         }
         var (text, caret) = completion.Apply(_box.Text ?? "", name);
-        SetText(text);
+        _box.Text = text;
+        Close();
         _box.CaretIndex = caret;
         _box.Focus();
     }
