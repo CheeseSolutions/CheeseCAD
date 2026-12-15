@@ -317,6 +317,118 @@ public sealed class SketchToolTests
         Near(new Vec2(-6, 2), Curve<LineCurve>(editor, "e3").Start);
     }
 
+    [Theory]
+    [InlineData(20, 200, "y-axis")]
+    [InlineData(0, 180, "y-axis")]
+    [InlineData(90, 270, "y-axis")]
+    [InlineData(90, 270, "x-axis")]
+    [InlineData(45, 100, "line")]
+    public void Mirrored_arc_has_no_redundant_constraint(double start, double end, string about)
+    {
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        sketch.Entities =
+        [
+            new SketchArc { Id = "e1", Center = (10, 5), Radius = 4, StartAngle = start, EndAngle = end },
+            new SketchLine { Id = "e2", Start = (-3, -20), End = (3, 20), Construction = true },
+        ];
+        sketch.NextEntityNumber = 3;
+        var editor = new SketchEditor(doc, sketch.Id);
+        Select(editor, "e1", about == "line" ? "e2" : about);
+
+        Assert.True(editor.Mirror(), editor.Message);
+
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Empty(editor.Solution.Redundant);
+        // Only the original (5) and the line (4) are free.
+        Assert.Equal(9, editor.Solution.DegreesOfFreedom);
+        Assert.Equal(3, editor.Feature.Constraints.Count(c => c is SymmetricConstraint));
+
+        // The copy follows every point of the original.
+        foreach (var role in new[] { "start", "end", "center" })
+        {
+            var from = SketchGeometry.Points(editor.Solution.Curves["e1"]).First(p => p.Role == role).Position;
+            var to = from + new Vec2(1, 1.5);
+            editor.Tool = SketchTool.Select;
+            editor.SelectCandidate(new SketchItem(SketchItemKind.Point, $"e1.{role}"), additive: false);
+            editor.PointerMoved(from, Pixel);
+            editor.PointerPressed(from, Pixel, false);
+            editor.PointerMoved(to, Pixel);
+            editor.PointerReleased(to, Pixel, false);
+
+            var axis = about switch
+            {
+                "x-axis" => new LineCurve(Vec2.Zero, new Vec2(1, 0)),
+                "y-axis" => new LineCurve(Vec2.Zero, new Vec2(0, 1)),
+                _ => Curve<LineCurve>(editor, "e2"),
+            };
+            var (arc, copy) = (Curve<ArcCurve>(editor, "e1"), Curve<ArcCurve>(editor, "e3"));
+            Near(SketchGeometry.Reflect(arc.Center, axis.Start, axis.End), copy.Center);
+            Near(SketchGeometry.Reflect(arc.Start, axis.Start, axis.End), copy.End);
+            Near(SketchGeometry.Reflect(arc.End, axis.Start, axis.End), copy.Start);
+        }
+    }
+
+    [Fact]
+    public void Mirror_of_half_a_figure_has_no_redundant_constraints()
+    {
+        // Half an outline with a round hand: it starts and ends on the axis, and the hand is tangent to the arm.
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        sketch.Entities =
+        [
+            new SketchLine { Id = "e1", Start = (0, 10), End = (-20, 10) },
+            new SketchArc { Id = "e2", Center = (-20, 5), Radius = 5, StartAngle = 90, EndAngle = 270 },
+            new SketchLine { Id = "e3", Start = (-20, 0), End = (0, 0) },
+        ];
+        sketch.Constraints =
+        [
+            new CoincidentConstraint { Id = "c1", A = "e1.end", B = "e2.start" },
+            new CoincidentConstraint { Id = "c2", A = "e2.end", B = "e3.start" },
+            new TangentConstraint { Id = "c3", A = "e1", B = "e2" },
+            new TangentConstraint { Id = "c4", A = "e2", B = "e3" },
+            new PointOnConstraint { Id = "c5", Point = "e1.start", Curve = "y-axis" },
+            new PointOnConstraint { Id = "c6", Point = "e3.end", Curve = "y-axis" },
+        ];
+        (sketch.NextEntityNumber, sketch.NextConstraintNumber) = (4, 7);
+        var editor = new SketchEditor(doc, sketch.Id);
+        var dof = editor.Solution.DegreesOfFreedom;
+        Select(editor, "e1", "e2", "e3", "y-axis");
+
+        Assert.True(editor.Mirror(), editor.Message);
+
+        Assert.Empty(editor.Solution.Redundant);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+        Near(Curve<LineCurve>(editor, "e4").End, Curve<ArcCurve>(editor, "e5").End);
+        Near(Curve<LineCurve>(editor, "e6").Start, Curve<ArcCurve>(editor, "e5").Start);
+    }
+
+    [Theory]
+    [InlineData(-40, 220, "y-axis")]
+    [InlineData(-90, 90, "y-axis")]
+    public void Mirror_of_an_arc_that_touches_the_axis_has_no_redundant_constraint(double start, double end, string about)
+    {
+        // Centre and, for the half circle, both ends are on the axis.
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        sketch.Entities = [new SketchArc { Id = "e1", Center = (0, 5), Radius = 4, StartAngle = start, EndAngle = end }];
+        sketch.Constraints = [new PointOnConstraint { Id = "c1", Point = "e1.center", Curve = about }];
+        if (start == -90)
+        {
+            sketch.Constraints.Add(new PointOnConstraint { Id = "c2", Point = "e1.start", Curve = about });
+            sketch.Constraints.Add(new PointOnConstraint { Id = "c3", Point = "e1.end", Curve = about });
+        }
+        (sketch.NextEntityNumber, sketch.NextConstraintNumber) = (2, 4);
+        var editor = new SketchEditor(doc, sketch.Id);
+        var dof = editor.Solution.DegreesOfFreedom;
+        Select(editor, "e1", about);
+
+        Assert.True(editor.Mirror(), editor.Message);
+
+        Assert.Empty(editor.Solution.Redundant);
+        Assert.Equal(dof, editor.Solution.DegreesOfFreedom);
+    }
+
     [Fact]
     public void Mirror_needs_a_mirror_line()
     {
