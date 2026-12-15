@@ -30,7 +30,8 @@ public enum PickFilter
 /// <summary>A body to draw.</summary>
 /// <param name="Opacity">Below 1 the body is drawn see-through (a "ghost", e.g. a feature preview).</param>
 /// <param name="Pickable">False: clicks go through the body.</param>
-public sealed record SceneBody(BodyGeometry Geometry, Vector3 Color, bool Visible = true, float Opacity = 1, bool Pickable = true);
+/// <param name="InFront">Seen and picked over the faces of other bodies in the same plane (e.g. a construction plane on a face).</param>
+public sealed record SceneBody(BodyGeometry Geometry, Vector3 Color, bool Visible = true, float Opacity = 1, bool Pickable = true, bool InFront = false);
 
 /// <summary>What to emphasise in a frame.</summary>
 public sealed record Highlights(PickId? Hover, IReadOnlyCollection<PickId> Selected)
@@ -121,6 +122,7 @@ public sealed class SceneRenderer : IDisposable
             gpu.Visible = body.Visible;
             gpu.Opacity = body.Opacity;
             gpu.Pickable = body.Pickable;
+            gpu.InFront = body.InFront;
             next.Add(gpu);
         }
         foreach (var unused in keep.Values)
@@ -129,8 +131,43 @@ public sealed class SceneRenderer : IDisposable
         }
         _bodies.Clear();
         _bodies.AddRange(next);
+        AssignLayers();
         UpdateGrid();
     }
+
+    // ---------------------------------------------------------------- faces in the same plane
+
+    // Layers of faces, front to back: the hovered face, selected ones, bodies marked InFront, opaque bodies,
+    // see-through ones (so a preview shows over the body it replaces). Within each, bodies go by rank.
+    private const int HoverLayer = 0;
+    private const int SelectedLayer = 1;
+
+    // See-through edges lose to the opaque edges they coincide with, but not to faces (pushed back further).
+    private const float GhostEdgeBias = -1e-6f;
+
+    /// <summary>Hidden bodies count too, so hiding one doesn't change how the others look.</summary>
+    private void AssignLayers()
+    {
+        var next = SelectedLayer + CoplanarOrder.MaxRanks;
+        foreach (var group in _bodies.Where(b => b.Geometry.Indices.Length > 0)
+            .GroupBy(b => b.InFront ? 0 : b.IsGhost ? 2 : 1).OrderBy(g => g.Key))
+        {
+            var bodies = group.ToList();
+            var ranks = CoplanarOrder.Ranks([.. bodies.Select(b => b.Geometry.Bounds)]);
+            for (var i = 0; i < bodies.Count; i++)
+            {
+                bodies[i].Rank = ranks[i];
+                bodies[i].Layer = next + ranks[i];
+            }
+            next += ranks.Max() + 1;
+        }
+    }
+
+    /// <summary>
+    /// Pushes the faces drawn next back: all of them behind the edges on them, and each layer behind the one before.
+    /// A layer is a few depth steps, more than rounding can make up for.
+    /// </summary>
+    private void SetLayer(int layer) => _gl.PolygonOffset(1 + 0.1f * layer, 1 + 8 * layer);
 
     // ---------------------------------------------------------------- frame
 
@@ -164,36 +201,36 @@ public sealed class SceneRenderer : IDisposable
         _gl.Enable(EnableCap.CullFace);
         _gl.CullFace(TriangleFace.Back);
         _gl.Enable(EnableCap.PolygonOffsetFill);
-        _gl.PolygonOffset(1, 1);
         _gl.DepthFunc(DepthFunction.Less);
         foreach (var (body, i) in Visible().Where(b => !b.Body.IsGhost))
         {
+            SetLayer(body.Layer);
             DrawFaces(frame, body, 0, body.Geometry.Indices.Length, body.Color);
         }
         _gl.DepthFunc(DepthFunction.Lequal);
         foreach (var id in highlights.Selected.Where(h => h.Kind is PickKind.Face or PickKind.Body))
         {
-            DrawFaceHighlight(frame, id, Colors.Selected);
+            DrawFaceHighlight(frame, id, Colors.Selected, hover: false);
         }
         if (highlights.Hover is { Kind: PickKind.Face or PickKind.Body } hover && !highlights.Selected.Contains(hover))
         {
-            DrawFaceHighlight(frame, hover, Colors.Hover);
+            DrawFaceHighlight(frame, hover, Colors.Hover, hover: true);
         }
         _gl.Disable(EnableCap.PolygonOffsetFill);
         _gl.Disable(EnableCap.CullFace);
 
         // Edges and silhouettes.
         var eye = camera.Orthographic ? camera.Backward : camera.Eye;
-        void Edges(GpuBody body, Vector3 color)
+        void Edges(GpuBody body, Vector3 color, float depthBias = 0)
         {
             var g = body.Geometry;
-            DrawSegments(frame, body.Segments, body.SegmentIds, 0, g.SegmentEdges.Length, 1.4f, color);
+            DrawSegments(frame, body.Segments, body.SegmentIds, 0, g.SegmentEdges.Length, 1.4f, color, depthBias);
             _silhouetteScratch.Clear();
             var count = g.Silhouette(eye, camera.Orthographic, _silhouetteScratch);
             if (count > 0)
             {
                 Upload(_silhouetteBuffer, _silhouetteScratch, BufferUsageARB.StreamDraw);
-                DrawSegments(frame, _silhouetteBuffer, null, 0, count, 1.4f, color);
+                DrawSegments(frame, _silhouetteBuffer, null, 0, count, 1.4f, color, depthBias);
             }
         }
         foreach (var (body, _) in Visible().Where(b => !b.Body.IsGhost))
@@ -209,14 +246,17 @@ public sealed class SceneRenderer : IDisposable
             _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             _gl.DepthMask(false);
             _gl.Enable(EnableCap.CullFace);
+            _gl.Enable(EnableCap.PolygonOffsetFill);
             foreach (var (body, _) in ghosts)
             {
+                SetLayer(body.Layer);
                 DrawFaces(frame, body, 0, body.Geometry.Indices.Length, body.Color, alpha: body.Opacity);
             }
+            _gl.Disable(EnableCap.PolygonOffsetFill);
             _gl.Disable(EnableCap.CullFace);
             foreach (var (body, _) in ghosts)
             {
-                Edges(body, Vector3.Lerp(Colors.Background, body.Color, 0.8f));
+                Edges(body, Vector3.Lerp(Colors.Background, body.Color, 0.8f), GhostEdgeBias);
             }
             _gl.DepthMask(true);
             _gl.Disable(EnableCap.Blend);
@@ -241,12 +281,13 @@ public sealed class SceneRenderer : IDisposable
     private IEnumerable<(GpuBody Body, int Index)> Visible() =>
         _bodies.Select((b, i) => (b, i)).Where(x => x.b.Visible);
 
-    private void DrawFaceHighlight(Frame frame, PickId id, Vector3 color)
+    private void DrawFaceHighlight(Frame frame, PickId id, Vector3 color, bool hover)
     {
         if (Body(id) is not { } body)
         {
             return;
         }
+        SetLayer(hover ? HoverLayer : SelectedLayer + body.Rank);
         if (id.Kind == PickKind.Body)
         {
             DrawFaces(frame, body, 0, body.Geometry.Indices.Length, Vector3.Lerp(body.Color, color, 0.6f));
@@ -307,10 +348,10 @@ public sealed class SceneRenderer : IDisposable
         _gl.Scissor(left, bottom, (uint)size, (uint)size);
 
         _gl.Enable(EnableCap.PolygonOffsetFill);
-        _gl.PolygonOffset(1, 1);
         _gl.ColorMask(filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces), filter.HasFlag(PickFilter.Faces));
         foreach (var (body, i) in Visible().Where(b => b.Body.Pickable))
         {
+            SetLayer(body.Layer);
             DrawFaces(frame, body, 0, body.Geometry.Indices.Length, default, Pack(PickKind.Face, i));
         }
         _gl.ColorMask(true, true, true, true);
@@ -619,7 +660,12 @@ public sealed class SceneRenderer : IDisposable
         public bool Visible { get; set; } = true;
         public float Opacity { get; set; } = 1;
         public bool Pickable { get; set; } = true;
+        public bool InFront { get; set; }
         public bool IsGhost => Opacity < 1;
+        /// <summary>The body's place among the touching bodies of its kind (<see cref="CoplanarOrder"/>).</summary>
+        public int Rank { get; set; }
+        /// <summary>How far back its faces are drawn (<see cref="SetLayer"/>).</summary>
+        public int Layer { get; set; }
 
         private unsafe uint Buffer<T>(BufferTargetARB target, T[] data) where T : unmanaged
         {
