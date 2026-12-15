@@ -14,7 +14,7 @@ namespace CheeseCAD.Model.Features;
 /// show in the feature dialog, where they can be set to expressions using the
 /// document's parameters.
 /// </summary>
-public sealed partial class ScriptFeature : Feature
+public sealed partial class ScriptFeature : Feature, IBodyOperation
 {
     public override string DisplayType => "Script";
 
@@ -25,6 +25,9 @@ public sealed partial class ScriptFeature : Feature
 
     public FeatureOperation Operation { get; set; } = FeatureOperation.NewBody;
     public List<string> Participants { get; set; } = [];
+
+    /// <inheritdoc/>
+    public List<string>? ExcludedBodies { get; set; }
 
     /// <summary>An input the code declares, found by reading the code (not by running it).</summary>
     public sealed record InputDeclaration(string Name, ValueKind Kind, double Default);
@@ -79,7 +82,7 @@ public sealed partial class ScriptFeature : Feature
             return state;
         }
         var tool = globals.Output.Count == 1 ? globals.Output[0] : globals.Output.Skip(1).Aggregate(globals.Output[0], (a, b) => a.Fuse(b));
-        return SolidOperation.Apply(context, state, tool, Names(context, tool, 0), Operation, Participants);
+        return SolidOperation.Apply(context, state, tool, Names(context, tool, 0), this);
     }
 
     private static ImmutableArray<ImmutableHashSet<string>> Names(FeatureContext context, Shape shape, int output) =>

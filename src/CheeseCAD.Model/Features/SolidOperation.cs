@@ -13,23 +13,40 @@ public enum FeatureOperation
     Intersect,
 }
 
+/// <summary>A feature whose new solid joins, cuts or intersects existing bodies.</summary>
+public interface IBodyOperation
+{
+    FeatureOperation Operation { get; }
+
+    /// <summary>The bodies it applies to; empty means every body the new solid touches except <see cref="ExcludedBodies"/>.</summary>
+    List<string> Participants { get; }
+
+    /// <summary>
+    /// Bodies left alone when <see cref="Participants"/> is empty: those hidden when the feature was made. Stored, so
+    /// showing or hiding a body later doesn't change the model.
+    /// </summary>
+    List<string>? ExcludedBodies { get; set; }
+}
+
 internal static class SolidOperation
 {
     /// <summary>
     /// Applies a feature's tool solid to the model. Participants default to every
-    /// body whose bounding box overlaps the tool.
+    /// body whose bounding box overlaps the tool, except the feature's excluded ones.
     /// </summary>
     public static ModelState Apply(FeatureContext context, ModelState state, Shape tool,
-        ImmutableArray<ImmutableHashSet<string>> toolNames, FeatureOperation operation, IReadOnlyList<string>? participants)
+        ImmutableArray<ImmutableHashSet<string>> toolNames, IBodyOperation feature)
     {
+        var operation = feature.Operation;
         if (operation == FeatureOperation.NewBody)
         {
             return state.AddBody(context.FeatureId, tool, toolNames);
         }
 
-        var targets = participants is { Count: > 0 }
-            ? participants.Select(state.GetBody).ToList()
+        var touched = feature.Participants.Count > 0
+            ? feature.Participants.Select(state.GetBody).ToList()
             : state.Bodies.Where(b => Overlaps(b.Shape.Bounds, tool.Bounds)).ToList();
+        var targets = feature.Participants.Count > 0 ? touched : touched.Where(b => feature.ExcludedBodies?.Contains(b.Id) != true).ToList();
 
         if (targets.Count == 0)
         {
@@ -37,7 +54,9 @@ internal static class SolidOperation
             {
                 return state.AddBody(context.FeatureId, tool, toolNames);
             }
-            throw new ModelException($"{operation} doesn't touch any body.");
+            throw new ModelException(touched.Count == 0
+                ? $"{operation} doesn't touch any body."
+                : $"{operation} only touches bodies it leaves out ({string.Join(", ", touched.Select(b => b.Name))}).");
         }
 
         switch (operation)
@@ -67,7 +86,7 @@ internal static class SolidOperation
                     return state;
                 }
             default:
-                throw new ArgumentOutOfRangeException(nameof(operation));
+                throw new ArgumentOutOfRangeException(nameof(feature));
         }
     }
 
