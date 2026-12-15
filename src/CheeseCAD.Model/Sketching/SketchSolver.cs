@@ -312,8 +312,19 @@ public static class SketchSolver
                         break;
                     case CircleCurve c:
                         var circle = _system.AddCircle(P($"{id}.center"), c.Radius);
+                        if (Held(id))
+                        {
+                            _system.SetFixed(circle.Radius, true);
+                        }
                         _circles[id] = circle;
                         _curves[id] = circle;
+                        break;
+                    case ArcCurve a when Held(id):
+                        // With its points held, an arc's own rules would be one too many: nothing is left to meet them.
+                        var still = _system.AddCircle(P($"{id}.center"), a.Radius);
+                        _system.SetFixed(still.Radius, true);
+                        _circles[id] = still;
+                        _curves[id] = still;
                         break;
                     case ArcCurve:
                         var arc = _system.AddArc(P($"{id}.center"), P($"{id}.start"), P($"{id}.end"));
@@ -323,6 +334,8 @@ public static class SketchSolver
                 }
             }
         }
+
+        private bool Held(string id) => _settle?.Hold?.Contains(id) == true;
 
         private void AddLine(string id, SolverLine line)
         {
@@ -387,6 +400,9 @@ public static class SketchSolver
                 case DistanceDimension c when IsPoint(c.B):
                     s.Distance(P(c.A), P(c.B), Value(c, ValueKind.Length, positive: true), tag);
                     break;
+                case DistanceDimension c when RadiusOf(c.A) is { } ra && RadiusOf(c.B) is { } rb:
+                    AddDifference(ra, rb, c, tag);
+                    break;
                 case DistanceDimension c:
                     s.Distance(P(c.A), Line(c.B), Value(c, ValueKind.Length, positive: false), tag);
                     break;
@@ -409,6 +425,11 @@ public static class SketchSolver
                     throw Error($"unsupported constraint type {constraint.GetType().Name}.");
             }
         }
+
+        private Param? RadiusOf(string reference) =>
+            _circles.TryGetValue(reference, out var circle) ? circle.Radius
+            : _arcs.TryGetValue(reference, out var arc) ? arc.Radius
+            : null;
 
         private SolverCurve Circular(string reference)
         {
@@ -551,7 +572,7 @@ public static class SketchSolver
             var result = new Dictionary<string, SketchCurve>(StringComparer.Ordinal);
             foreach (var (id, curve) in _start)
             {
-                result[id] = curve switch
+                result[id] = Held(id) ? curve : curve switch
                 {
                     LineCurve => new LineCurve(Pos($"{id}.start"), Pos($"{id}.end")),
                     CircleCurve => new CircleCurve(Pos($"{id}.center"), _system[_circles[id].Radius]),
