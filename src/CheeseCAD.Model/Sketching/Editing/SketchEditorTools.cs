@@ -372,11 +372,25 @@ public sealed partial class SketchEditor
 
     private sealed record TrimPlanResult(string Id, SketchCurve Removed, Action<SketchFeature, List<SketchEntity>, List<SketchConstraint>> Apply);
 
-    /// <summary>Where other curves cross the given one: (point, crossing curve).</summary>
-    private List<(Vec2 Point, string Other)> Cuts(string id, SketchCurve curve) =>
-        [.. Solution.Curves
-            .Where(c => c.Key != id && c.Value is not PointCurve)
-            .SelectMany(c => Intersections(curve, c.Value).Select(q => (q, c.Key)))];
+    /// <summary>
+    /// Where other curves cross, touch or end on the given one: the point, the other curve and, when it ends there,
+    /// the reference of that end.
+    /// </summary>
+    private List<(Vec2 Point, string Other, string? End)> Cuts(string id, SketchCurve curve)
+    {
+        static IEnumerable<(string Role, Vec2 Position)> Ends(SketchCurve c) => Points(c).Where(x => x.Role is "start" or "end");
+        var cuts = new List<(Vec2 Point, string Other, string? End)>();
+        foreach (var (other, c) in Solution.Curves.Where(c => c.Key != id && c.Value is not PointCurve))
+        {
+            var ends = Ends(c).Where(e => (Closest(curve, e.Position) - e.Position).Length <= TouchTolerance).ToList();
+            cuts.AddRange(ends.Select(e => (e.Position, other, (string?)$"{other}.{e.Role}")));
+            // An end on the curve (the other's or its own) is the exact spot of a crossing or touch found next to it.
+            var near = Touch(curve, c)?.Spread ?? TouchTolerance;
+            var known = ends.Concat(Ends(curve)).ToList();
+            cuts.AddRange(Intersections(curve, c).Where(q => known.All(e => (e.Position - q).Length > near)).Select(q => (q, other, (string?)null)));
+        }
+        return cuts;
+    }
 
     private TrimPlanResult? TrimPlan(Vec2 p)
     {
@@ -388,12 +402,23 @@ public sealed partial class SketchEditor
         var cuts = Cuts(id, curve);
         void Delete(SketchFeature _, List<SketchEntity> entities, List<SketchConstraint> constraints) => RemoveEntity(entities, constraints, id);
         PointOnConstraint On(SketchFeature f, string point, string other) => new() { Id = f.NewConstraintId(), Point = point, Curve = other };
+        // Holds a new end at the cut: joined to the other curve's end if it has one there, otherwise on the curve.
+        void Join(SketchFeature f, List<SketchConstraint> constraints, string point, string other, string? end)
+        {
+            if (end is null)
+            {
+                constraints.Add(On(f, point, other));
+                return;
+            }
+            constraints.RemoveAll(c => c is PointOnConstraint on && on.Point == end && on.Curve == id);
+            constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = point, B = end });
+        }
 
         switch (curve)
         {
             case LineCurve l:
                 {
-                    var ts = cuts.Select(c => (T: LineParam(l, c.Point), c.Other)).Where(c => c.T > Eps && c.T < 1 - Eps).OrderBy(c => c.T).ToList();
+                    var ts = cuts.Select(c => (T: LineParam(l, c.Point), c.Other, c.End)).Where(c => c.T > Eps && c.T < 1 - Eps).OrderBy(c => c.T).ToList();
                     var tc = Math.Clamp(LineParam(l, p), 0, 1);
                     var prev = ts.LastOrDefault(c => c.T < tc);
                     var next = ts.FirstOrDefault(c => c.T > tc);
@@ -406,14 +431,14 @@ public sealed partial class SketchEditor
                             Replace(entities, id, l with { End = At(prev.T) });
                             DropOn(constraints, $"{id}.end");
                             DropLength(f, constraints, id);
-                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                            Join(f, constraints, $"{id}.end", prev.Other, prev.End);
                         }),
                         (null, not null) => new TrimPlanResult(id, new LineCurve(l.Start, At(next.T)), (f, entities, constraints) =>
                         {
                             Replace(entities, id, l with { Start = At(next.T) });
                             DropOn(constraints, $"{id}.start");
                             DropLength(f, constraints, id);
-                            constraints.Add(On(f, $"{id}.start", next.Other));
+                            Join(f, constraints, $"{id}.start", next.Other, next.End);
                         }),
                         _ => new TrimPlanResult(id, new LineCurve(At(prev.T), At(next.T)), (f, entities, constraints) =>
                         {
@@ -425,8 +450,8 @@ public sealed partial class SketchEditor
                             {
                                 constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
                             }
-                            constraints.Add(On(f, $"{id}.end", prev.Other));
-                            constraints.Add(On(f, $"{piece}.start", next.Other));
+                            Join(f, constraints, $"{id}.end", prev.Other, prev.End);
+                            Join(f, constraints, $"{piece}.start", next.Other, next.End);
                             // The two pieces stay on one line.
                             constraints.Add(On(f, $"{piece}.start", id));
                             constraints.Add(On(f, $"{piece}.end", id));
@@ -435,7 +460,7 @@ public sealed partial class SketchEditor
                 }
             case CircleCurve c:
                 {
-                    var angles = cuts.Select(x => (A: AngleOf(c.Center, x.Point), x.Other)).ToList();
+                    var angles = cuts.Select(x => (A: AngleOf(c.Center, x.Point), x.Other, x.End)).ToList();
                     var distinct = angles.Select(x => Math.Round(Normalize(x.A), 9)).Distinct().Count();
                     if (distinct < 2)
                     {
@@ -449,15 +474,15 @@ public sealed partial class SketchEditor
                     return new TrimPlanResult(id, removed, (f, entities, constraints) =>
                     {
                         Replace(entities, id, kept);
-                        constraints.Add(On(f, $"{id}.start", next.Other));
-                        constraints.Add(On(f, $"{id}.end", prev.Other));
+                        Join(f, constraints, $"{id}.start", next.Other, next.End);
+                        Join(f, constraints, $"{id}.end", prev.Other, prev.End);
                     });
                 }
             case ArcCurve a:
                 {
                     var sweep = Normalize(a.EndAngle - a.StartAngle);
                     double U(Vec2 q) => Normalize(AngleOf(a.Center, q) - a.StartAngle);
-                    var us = cuts.Select(x => (U: U(x.Point), x.Other)).Where(x => x.U > Eps && x.U < sweep - Eps).OrderBy(x => x.U).ToList();
+                    var us = cuts.Select(x => (U: U(x.Point), x.Other, x.End)).Where(x => x.U > Eps && x.U < sweep - Eps).OrderBy(x => x.U).ToList();
                     var uc = U(p) is var u && u <= sweep ? u : (u - sweep < 2 * Math.PI - u ? sweep : 0);
                     var prev = us.LastOrDefault(x => x.U < uc);
                     var next = us.FirstOrDefault(x => x.U > uc);
@@ -469,13 +494,13 @@ public sealed partial class SketchEditor
                         {
                             Replace(entities, id, Piece(0, prev.U));
                             DropOn(constraints, $"{id}.end");
-                            constraints.Add(On(f, $"{id}.end", prev.Other));
+                            Join(f, constraints, $"{id}.end", prev.Other, prev.End);
                         }),
                         (null, not null) => new TrimPlanResult(id, Piece(0, next.U), (f, entities, constraints) =>
                         {
                             Replace(entities, id, Piece(next.U, sweep));
                             DropOn(constraints, $"{id}.start");
-                            constraints.Add(On(f, $"{id}.start", next.Other));
+                            Join(f, constraints, $"{id}.start", next.Other, next.End);
                         }),
                         _ => new TrimPlanResult(id, Piece(prev.U, next.U), (f, entities, constraints) =>
                         {
@@ -486,8 +511,8 @@ public sealed partial class SketchEditor
                             {
                                 constraints[i] = Rewrite(constraints[i], r => r == $"{id}.end" ? $"{piece}.end" : r);
                             }
-                            constraints.Add(On(f, $"{id}.end", prev.Other));
-                            constraints.Add(On(f, $"{piece}.start", next.Other));
+                            Join(f, constraints, $"{id}.end", prev.Other, prev.End);
+                            Join(f, constraints, $"{piece}.start", next.Other, next.End);
                             constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{piece}.center", B = $"{id}.center" });
                             constraints.Add(new EqualConstraint { Id = f.NewConstraintId(), A = id, B = piece });
                         }),

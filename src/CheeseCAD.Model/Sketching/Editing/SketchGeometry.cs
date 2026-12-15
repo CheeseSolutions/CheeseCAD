@@ -129,9 +129,51 @@ internal static class SketchGeometry
         return Dot(p - l.Start, d) / Math.Max(Dot(d, d), 1e-300);
     }
 
+    /// <summary>Curves this close count as touching: the solver leaves tangent ones a tiny gap or overlap.</summary>
+    public const double TouchTolerance = 1e-5;
+
+    /// <summary>
+    /// Where the underlying line/circle of two curves touch without crossing (null when they don't), and how far
+    /// along the curves the spot is uncertain: within that distance the two are still <see cref="TouchTolerance"/> apart.
+    /// </summary>
+    public static (Vec2 Point, double Spread)? Touch(SketchCurve a, SketchCurve b)
+    {
+        static double Spread(double radius) => 2 * Math.Sqrt(2 * radius * TouchTolerance);
+        if ((a as LineCurve ?? b as LineCurve) is { } line)
+        {
+            if ((CircleOf(a) ?? CircleOf(b)) is not { } circle || (line.End - line.Start).Length < 1e-12)
+            {
+                return null;
+            }
+            var foot = ClosestOnLine(line.Start, line.End, circle.Center);
+            return Math.Abs((foot - circle.Center).Length - circle.Radius) <= TouchTolerance ? (foot, Spread(circle.Radius)) : null;
+        }
+        if (CircleOf(a) is not { } c1 || CircleOf(b) is not { } c2)
+        {
+            return null;
+        }
+        var d = (c2.Center - c1.Center).Length;
+        var (sum, difference) = (c1.Radius + c2.Radius, Math.Abs(c1.Radius - c2.Radius));
+        var u = Normalized(c2.Center - c1.Center);
+        if (Math.Abs(d - sum) <= TouchTolerance)
+        {
+            return (c1.Center + u * c1.Radius, Spread(c1.Radius * c2.Radius / sum));
+        }
+        // Nearly the same circle touches itself everywhere.
+        if (difference > 100 * TouchTolerance && Math.Abs(d - difference) <= TouchTolerance)
+        {
+            return (c1.Center + u * (c1.Radius > c2.Radius ? c1.Radius : -c1.Radius), Spread(c1.Radius * c2.Radius / difference));
+        }
+        return null;
+    }
+
     /// <summary>Intersections of the underlying line/circle of <paramref name="a"/> with <paramref name="b"/>.</summary>
     public static List<Vec2> CarrierIntersections(SketchCurve a, SketchCurve b)
     {
+        if (Touch(a, b) is { } touch)
+        {
+            return [touch.Point];
+        }
         var raw = new List<Vec2>();
         if (a is LineCurve l1 && b is LineCurve l2)
         {
