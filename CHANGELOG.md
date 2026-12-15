@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- Parameters: drag a name (or right-click ▸ Move up / Move down) to reorder them.
+- Parameter names are suggested while you type an expression (parameters, feature dialogs, sketch sizes); Ctrl+Space lists them all.
+
+### Changed
+- Join, cut and intersect leave out the bodies that are hidden when you create the feature. The new Bodies field in the dialog shows which bodies a feature applies to and lets you choose them.
+- Parameters: expressions are checked while you type, as in the feature dialogs.
+- Sketch trim: the piece a click removes is now a thick red line, instead of faint dashes on the highlighted curve.
+
+### Fixed
+- A new body no longer starts hidden after an undo or after opening another design.
+- A reopened design always gives the same model as before it was closed.
+- Capital H and F can be typed in text boxes; they opened Hole and Fillet instead.
+- Dragging in a big sketch no longer freezes the app when the geometry can't follow the pointer.
+- Drawing an arc no longer drags other geometry when its last click is on a point off the arc.
+- Esc cancels a new parameter instead of typing a symbol, and no longer types one in any other text box.
+- Features that give a broken or empty body now say so instead of passing it on, which could use up all memory or lose parts of the model later.
+- Hidden bodies no longer appear in the preview while you pick edges or faces for a feature.
+- Mirror and Pattern with Join unticked stay that way after saving, reopening or undoing.
+- Parameters: the focus and half-typed text are kept when the design rebuilds, and an expression that doesn't work stays in its box to correct.
+- Trimming, extending or filleting one side of a polygon no longer resizes its other sides.
+
 ## [0.6.0] - 2026-12-14
 
 ### Changed
