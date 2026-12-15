@@ -261,7 +261,7 @@ public sealed class MainWindow : Window
                     {
                         action();
                     }
-                }, () => _viewport.Tool is not null || (enabled?.Invoke() ?? true));
+                }, () => !IsTyping(keys) && (_viewport.Tool is not null || (enabled?.Invoke() ?? true)));
                 _commands.Add(key);
                 target.Add(new KeyBinding { Gesture = keys, Command = key });
             }
@@ -497,6 +497,10 @@ public sealed class MainWindow : Window
         return ribbon;
     }
 
+    /// <summary>Whether a shortcut such as Shift+H is a capital being typed in a text box.</summary>
+    private bool IsTyping(KeyGesture keys) =>
+        keys.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && FocusManager?.GetFocusedElement() is TextBox;
+
     /// <summary>Offers a shortcut key to the active tool first (not while typing in a text box).</summary>
     private bool ToolTakesKey(KeyGesture keys) =>
         _viewport.Tool is { } tool && FocusManager?.GetFocusedElement() is not TextBox && tool.KeyDown(keys.Key, keys.KeyModifiers);
@@ -545,6 +549,7 @@ public sealed class MainWindow : Window
         {
             UpdateScene();
             UpdateSketchDisplay();
+            (_panelTool as FeatureDialog)?.OnVisibilityChanged();
         };
         _browser.SketchShownByDefault = id => !ConsumedSketches().Contains(id);
         _browser.BodyRenamed += (id, name) => _session.Edit("Rename body", d =>
@@ -566,6 +571,7 @@ public sealed class MainWindow : Window
             SelectionChanged();
         };
         _parameters.Message += ShowMessage;
+        _parameters.Left += () => _viewport.Focus();
         _timeline.FeatureClicked += ShowFeature;
         _timeline.SuppressToggled += f => _session.Edit(f.Suppressed ? $"Unsuppress {f.Name}" : $"Suppress {f.Name}", d =>
         {
@@ -1406,7 +1412,7 @@ public sealed class MainWindow : Window
         ExitSketch();
         if (_session.Document.Root.Find(feature.Id) is { } current)
         {
-            OpenTool(new FeatureDialog(_session, _viewport, _handles, current, false, [], CloseTool, _browser.SketchShown));
+            OpenTool(new FeatureDialog(_session, _viewport, _handles, current, false, [], CloseTool, _browser.SketchShown, _browser.Hidden.Contains));
         }
     }
 
@@ -1529,9 +1535,11 @@ public sealed class MainWindow : Window
         var preferredSketch = _sketchMode?.SketchId;
         ExitSketch();
         var bodies = SelectedBodies();
-        if (bodies.Count == 0 && _session.Bodies.Count == 1)
+        // Hidden bodies are left out, as if they weren't there.
+        var visible = _session.Bodies.Select(b => b.Body.Id).Where(id => !_browser.Hidden.Contains(id)).ToList();
+        if (bodies.Count == 0 && visible.Count == 1)
         {
-            bodies.Add(_session.Bodies[0].Body.Id);
+            bodies.Add(visible[0]);
         }
         IReadOnlyCollection<PickId> preselection = [];
         Feature? feature;
@@ -1546,7 +1554,7 @@ public sealed class MainWindow : Window
                 // One profile: take it. Several: let the user click the ones they mean.
                 var single = _session.Result.State.Sketches.TryGetValue(profileSketch.Id, out var built) && built.Regions.Count == 1;
                 var profile = new ProfileRef { SketchId = single ? profileSketch.Id : "" };
-                var hasBodies = _session.Bodies.Count > 0;
+                var hasBodies = visible.Count > 0;
                 feature = kind == "extrude"
                     ? new ExtrudeFeature { Profile = profile, Operation = hasBodies ? FeatureOperation.Join : FeatureOperation.NewBody }
                     : new RevolveFeature
@@ -1600,7 +1608,7 @@ public sealed class MainWindow : Window
                 feature = new MirrorFeature { Bodies = bodies, Plane = PlaneRef.YZ };
                 break;
             case "script":
-                feature = new ScriptFeature { Code = ScriptTemplate, Operation = _session.Bodies.Count > 0 ? FeatureOperation.Join : FeatureOperation.NewBody };
+                feature = new ScriptFeature { Code = ScriptTemplate, Operation = visible.Count > 0 ? FeatureOperation.Join : FeatureOperation.NewBody };
                 ScriptRuntime.Trust(ScriptTemplate);
                 break;
             case "plane":
@@ -1609,7 +1617,7 @@ public sealed class MainWindow : Window
             default:
                 return;
         }
-        var dialog = new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool, _browser.SketchShown);
+        var dialog = new FeatureDialog(_session, _viewport, _handles, feature, true, preselection, CloseTool, _browser.SketchShown, _browser.Hidden.Contains);
         OpenTool(dialog);
         if (feature is ScriptFeature)
         {

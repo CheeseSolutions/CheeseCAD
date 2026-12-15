@@ -108,6 +108,7 @@ public sealed class FeatureDialog : IPanelTool
     private int _gizmoStart;
     private SketchFeature? _holeSketch;
     private readonly Action _closed;
+    private readonly Func<string, bool> _bodyHidden;
     private readonly StackPanel _rows = new() { Spacing = 4 };
     private readonly TextBlock _error = new() { Foreground = Ui.ErrorBrush, TextWrapping = TextWrapping.Wrap, FontSize = 12, IsVisible = false };
     private readonly TextBlock _hint = new() { Foreground = Ui.HeaderBrush, TextWrapping = TextWrapping.Wrap, FontSize = 11 };
@@ -139,14 +140,17 @@ public sealed class FeatureDialog : IPanelTool
         public Action<Gizmo>? GizmoPicked { get; init; }
         /// <summary>A new feature starts with this selector picking.</summary>
         public bool StartActive { get; init; }
+        /// <summary>Bodies selected before the command don't fill it.</summary>
+        public bool IgnoresPreselection { get; init; }
         public Button Button { get; set; } = null!;
     }
 
     private sealed record RegionPick(string SketchId, SketchResult Sketch, SketchRegion Region);
 
     public FeatureDialog(DesignSession session, Viewport viewport, HandleOverlay handles, Feature feature, bool isNew,
-        IReadOnlyCollection<PickId> preselection, Action closed, Func<string, bool>? sketchShown = null)
+        IReadOnlyCollection<PickId> preselection, Action closed, Func<string, bool>? sketchShown = null, Func<string, bool>? bodyHidden = null)
     {
+        _bodyHidden = bodyHidden ?? (_ => false);
         _sketchShown = sketchShown ?? (_ => false);
         _session = session;
         _viewport = viewport;
@@ -157,9 +161,13 @@ public sealed class FeatureDialog : IPanelTool
         _wasDirty = session.Dirty;
         _snapshot = session.Document.Snapshot();
 
+        if (isNew)
+        {
+            ExcludeHidden();
+        }
         BuildRows();
         // Selections made before the command (e.g. edges, then Fillet) fill the first picker.
-        if (_selectors.FirstOrDefault(s => s.Toggle is not null) is { } first)
+        if (_selectors.FirstOrDefault(s => s.Toggle is not null && !s.IgnoresPreselection) is { } first)
         {
             foreach (var pick in preselection)
             {
@@ -242,7 +250,7 @@ public sealed class FeatureDialog : IPanelTool
     }
 
     public Control Panel { get; }
-    public IReadOnlyList<SceneBody> ExtraBodies => _resultBodies.Count == 0 ? _extra : [.. _extra, .. _resultBodies];
+    public IReadOnlyList<SceneBody> ExtraBodies => _resultBodies.Count == 0 ? _extra : [.. _extra, .. _resultBodies.Select(b => b.Scene with { Visible = !_bodyHidden(b.Id) })];
     public IReadOnlyCollection<PickId> Highlighted => _highlighted;
 
     /// <summary>While picking profiles the feature stays built, drawn see-through over its profiles.</summary>
@@ -256,7 +264,7 @@ public sealed class FeatureDialog : IPanelTool
     // While picking, the model is rolled back to the feature's input (drawn see-through and
     // clickable); the result with the feature is built on the side and drawn solid under it.
     private readonly Regenerator _resultRegenerator = new();
-    private List<SceneBody> _resultBodies = [];
+    private List<(string Id, SceneBody Scene)> _resultBodies = [];
     private Func<RegenResult>? _pendingResult;
     private bool _resultRunning;
 
@@ -301,7 +309,7 @@ public sealed class FeatureDialog : IPanelTool
                 var result = run();
                 // Only worth showing when the feature built; otherwise the input is all there is.
                 return result.Features.Any(f => f.FeatureId == _feature.Id && f.State is FeatureState.Ok or FeatureState.Warning)
-                    ? result.State.Bodies.Select(b => DesignSession.GeometryFor(b.Shape)).ToList()
+                    ? result.State.Bodies.Select(b => (b.Id, Geometry: DesignSession.GeometryFor(b.Shape))).ToList()
                     : [];
             }
             catch (Exception e) when (e is ModelException or KernelException)
@@ -312,7 +320,7 @@ public sealed class FeatureDialog : IPanelTool
         {
             if (!_closedAlready && Picking && _active is not null and not { Regions: true })
             {
-                _resultBodies = [.. (task.IsCompletedSuccessfully ? task.Result : []).Select((g, i) => new SceneBody(g, MainWindow.Palette[i % MainWindow.Palette.Length], Pickable: false))];
+                _resultBodies = [.. (task.IsCompletedSuccessfully ? task.Result : []).Select((b, i) => (b.Id, new SceneBody(b.Geometry, MainWindow.Palette[i % MainWindow.Palette.Length], Pickable: false)))];
                 SceneChanged?.Invoke();
             }
             RunResultPreview();
@@ -340,6 +348,43 @@ public sealed class FeatureDialog : IPanelTool
     }
 
     // ---------------------------------------------------------------- lifecycle
+
+    /// <summary>A body was shown or hidden. A new feature follows that; an existing one keeps the bodies it was made with.</summary>
+    public void OnVisibilityChanged()
+    {
+        if (_isNew && !_closedAlready && ExcludeHidden())
+        {
+            Changed();
+        }
+    }
+
+    /// <summary>The bodies there are just before the feature.</summary>
+    private System.Collections.Immutable.ImmutableList<Body> InputBodies()
+    {
+        if (_session.Result is not { } result)
+        {
+            return [];
+        }
+        // Not in the timeline yet: it goes to the end.
+        var before = _session.Document.Root.Features.Take(Index < 0 ? int.MaxValue : Index).Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        return result.Features.LastOrDefault(f => before.Contains(f.FeatureId)) is { } last ? result.StateAfter(last.FeatureId).Bodies : [];
+    }
+
+    /// <summary>Makes the feature leave out the bodies hidden now; false if it already does.</summary>
+    private bool ExcludeHidden()
+    {
+        if (_feature is not IBodyOperation operation)
+        {
+            return false;
+        }
+        var hidden = InputBodies().Select(b => b.Id).Where(_bodyHidden).ToList();
+        if (hidden.SequenceEqual(operation.ExcludedBodies ?? []))
+        {
+            return false;
+        }
+        operation.ExcludedBodies = hidden.Count == 0 ? null : hidden;
+        return true;
+    }
 
     private void Changed()
     {
@@ -511,7 +556,8 @@ public sealed class FeatureDialog : IPanelTool
             InnerRightContent = unit.Length == 0 ? null : new TextBlock { Text = unit, Foreground = Ui.HeaderBrush, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
         };
         ToolTip.SetTip(box, unit.Length == 0 ? "A number or an expression" : $"Plain numbers are {(unit == "°" ? "degrees" : "mm")}; also e.g. 1 in, wall * 2");
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document));
+        DispatcherTimer timer = null!;
         void Commit()
         {
             timer.Stop();
@@ -533,7 +579,7 @@ public sealed class FeatureDialog : IPanelTool
             set(text);
             Changed();
         }
-        timer.Tick += (_, _) => Commit();
+        timer = suggestions.AfterTyping(Commit);
         box.TextChanged += (_, _) =>
         {
             if (!_refreshing)
@@ -550,7 +596,7 @@ public sealed class FeatureDialog : IPanelTool
                 Commit();
             }
         };
-        Add(label, box, visible, () =>
+        Add(label, suggestions.View, visible, () =>
         {
             if (!box.IsFocused)
             {
@@ -822,6 +868,32 @@ public sealed class FeatureDialog : IPanelTool
         Clear = bodies.Clear,
         Selected = () => bodies.Select(SceneIndex).Where(i => i >= 0).Select(i => new PickId(PickKind.Body, i, 0)),
     };
+
+    /// <summary>Which bodies a join, cut or intersect applies to: those it touches, or the ones picked here.</summary>
+    private void ParticipantsRow(IBodyOperation f)
+    {
+        var picked = BodySelector("Bodies", f.Participants);
+        SelectorRow(new Selector
+        {
+            Label = picked.Label,
+            Describe = () => f.Participants.Count > 0 ? picked.Describe()
+                : f.ExcludedBodies is { Count: > 0 } excluded ? $"All but {(excluded.Count == 1 ? BodyName(excluded[0]) : $"{excluded.Count} hidden")}"
+                : "All it touches",
+            Toggle = picked.Toggle,
+            Clear = () =>
+            {
+                f.Participants.Clear();
+                ExcludeHidden();
+            },
+            Selected = picked.Selected,
+            IgnoresPreselection = true,
+        }, () => f.Operation != FeatureOperation.NewBody);
+        ToolTip.SetTip(_selectors[^1].Button, "The bodies this joins, cuts or intersects: those it touches, without the ones hidden when it was made. "
+            + "Click, then click bodies to choose them yourself; ✕ goes back to the visible ones it touches.");
+    }
+
+    private string BodyName(string id) =>
+        _session.Document.Root.BodyNames?.GetValueOrDefault(id) ?? _session.Bodies.FirstOrDefault(b => b.Body.Id == id)?.Body.Name ?? "1 hidden";
 
     private Selector ProfileSelector(Func<ProfileRef> get, Action<ProfileRef> set) => new()
     {
@@ -1291,6 +1363,7 @@ public sealed class FeatureDialog : IPanelTool
                     box.BorderBrush = null;
                     Changed();
                 }
+                var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document));
                 box.LostFocus += (_, _) => Commit();
                 box.KeyDown += (_, e) =>
                 {
@@ -1299,7 +1372,7 @@ public sealed class FeatureDialog : IPanelTool
                         Commit();
                     }
                 };
-                panel.Children.Add(Labelled(input.Name, box));
+                panel.Children.Add(Labelled(input.Name, suggestions.View));
             }
         }));
         _rows.Children.Add(panel);
@@ -1520,6 +1593,7 @@ public sealed class FeatureDialog : IPanelTool
             case ExtrudeFeature f:
                 SelectorRow(ProfileSelector(() => f.Profile, p => f.Profile = p));
                 EnumRow("Operation", () => f.Operation, v => f.Operation = v, options: SolidOperations);
+                ParticipantsRow(f);
                 EnumRow("Extent", () => f.Extent, v => f.Extent = v);
                 ExprRow("Distance", () => f.Distance, v => f.Distance = v, () => f.Extent == ExtentKind.Distance);
                 ExprRow("Start offset", () => f.StartOffset, v => f.StartOffset = v);
@@ -1530,6 +1604,7 @@ public sealed class FeatureDialog : IPanelTool
                 SelectorRow(ProfileSelector(() => f.Profile, p => f.Profile = p));
                 SelectorRow(AxisPicker("Axis", () => f.Axis, v => f.Axis = v, () => AxisSketches(f.Profile.SketchId)));
                 EnumRow("Operation", () => f.Operation, v => f.Operation = v, options: SolidOperations);
+                ParticipantsRow(f);
                 ExprRow("Angle", () => f.Angle, v => f.Angle = v);
                 BoolRow("Symmetric", () => f.Symmetric, v => f.Symmetric = v);
                 BoolRow("Flip", () => f.Flip, v => f.Flip = v);
@@ -1577,6 +1652,7 @@ public sealed class FeatureDialog : IPanelTool
                     f.SketchId = v;
                     f.Points.Clear();
                 });
+                ParticipantsRow(f);
                 var presets = new ComboBox
                 {
                     ItemsSource = HolePresets.All.Select(p => p.Name).ToList(),
@@ -1625,6 +1701,7 @@ public sealed class FeatureDialog : IPanelTool
                 edit.Click += (_, _) => OpenEditor();
                 Add("Code", edit, null, () => { });
                 EnumRow("Operation", () => f.Operation, v => f.Operation = v, options: SolidOperations);
+                ParticipantsRow(f);
                 ScriptInputRows(f);
                 break;
             case MirrorFeature f:

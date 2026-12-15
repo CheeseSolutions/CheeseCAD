@@ -18,7 +18,7 @@ public enum HoleKind
 /// flipped). Faces are named <c>{id}/wall</c>, <c>{id}/counterbore</c>,
 /// <c>{id}/countersink</c> and <c>{id}/floor</c>.
 /// </summary>
-public sealed class HoleFeature : Feature
+public sealed class HoleFeature : Feature, IBodyOperation
 {
     // Tools start a little above the sketch plane so they cut cleanly through a face lying on it.
     private const double Lift = 0.01;
@@ -44,6 +44,11 @@ public sealed class HoleFeature : Feature
 
     /// <summary>Bodies to cut; empty means every body the holes touch.</summary>
     public List<string> Participants { get; set; } = [];
+
+    /// <inheritdoc/>
+    public List<string>? ExcludedBodies { get; set; }
+
+    FeatureOperation IBodyOperation.Operation => FeatureOperation.Cut;
 
     public override ModelState Execute(FeatureContext context, ModelState state)
     {
@@ -121,7 +126,7 @@ public sealed class HoleFeature : Feature
             SurfaceType.Cone => "countersink",
             _ => "floor",
         }))).ToImmutableArray();
-        return SolidOperation.Apply(context, state, tool, names, FeatureOperation.Cut, Participants);
+        return SolidOperation.Apply(context, state, tool, names, this);
     }
 }
 

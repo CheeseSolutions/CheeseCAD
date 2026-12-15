@@ -266,4 +266,55 @@ public sealed class FeatureEditingTests
         }
         Assert.Equal(body.Edges.Count, resolved);
     }
+
+    /// <summary>Two overlapping boxes as separate bodies (f2, f3), and a third on the same profile that joins or cuts (f4).</summary>
+    private static (Document Doc, ExtrudeFeature Last) ThreeBoxes(FeatureOperation operation)
+    {
+        var (doc, _) = BoxWithPoints();
+        var profile = ((ExtrudeFeature)doc.Root.Find("f2")!).Profile;
+        foreach (var feature in doc.Root.Features.Where(f => f.Id is not ("f1" or "f2")).ToList())
+        {
+            doc.Root.Features.Remove(feature);
+        }
+        doc.Root.Add(new ExtrudeFeature { Profile = profile, Distance = 4 });
+        var last = doc.Root.Add(new ExtrudeFeature { Profile = profile, Distance = 20, Operation = operation });
+        return (doc, last);
+    }
+
+    [Fact]
+    public void Excluded_bodies_are_left_alone()
+    {
+        var (doc, last) = ThreeBoxes(FeatureOperation.Join);
+        Assert.Single(Ok(doc).State.Bodies);
+
+        last.ExcludedBodies = ["f2", "gone"];
+        var before = doc.Regenerate().StateAfter(doc.Root.Features[^2].Id).GetBody("f2").Shape.Volume;
+        var state = Ok(doc).State;
+        Assert.Equal(2, state.Bodies.Count);
+        Assert.Equal(before, state.GetBody("f2").Shape.Volume, 6);
+        Assert.Equal(2, Ok(Document.FromJson(doc.ToJson())).State.Bodies.Count);
+
+        // Bodies chosen by hand win.
+        last.Participants = ["f2"];
+        Assert.Equal(before, 0.5 * Ok(doc).State.GetBody("f2").Shape.Volume, 6);
+    }
+
+    [Fact]
+    public void Cutting_only_excluded_bodies_says_so()
+    {
+        var (doc, last) = ThreeBoxes(FeatureOperation.Cut);
+        last.ExcludedBodies = [.. doc.Root.Features.SkipLast(1).Select(f => f.Id)];
+        var error = Assert.Single(doc.Regenerate().Errors);
+        Assert.Contains("leaves out", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Leaving_a_body_out_is_not_a_reference_to_it()
+    {
+        var (doc, last) = ThreeBoxes(FeatureOperation.Join);
+        last.ExcludedBodies = ["f2"];
+        Assert.DoesNotContain("f2", doc.Root.References(last));
+        last.Participants = ["f2"];
+        Assert.Contains("f2", doc.Root.References(last));
+    }
 }

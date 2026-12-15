@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CheeseCAD.Model.Features;
 
 namespace CheeseCAD.Model;
 
@@ -49,6 +50,8 @@ public sealed class Component
         return feature;
     }
 
+    private static readonly string ExcludedBodiesKey = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(nameof(IBodyOperation.ExcludedBodies));
+
     /// <summary>Ids of the other features a feature refers to (its sketches, bodies, faces, planes, ...).</summary>
     public IReadOnlySet<string> References(Feature feature)
     {
@@ -59,9 +62,13 @@ public sealed class Component
             switch (node)
             {
                 case System.Text.Json.Nodes.JsonObject o:
-                    foreach (var (_, child) in o)
+                    foreach (var (key, child) in o)
                     {
-                        Walk(child);
+                        // Leaving a body out doesn't need it to exist.
+                        if (key != ExcludedBodiesKey)
+                        {
+                            Walk(child);
+                        }
                     }
                     break;
                 case System.Text.Json.Nodes.JsonArray a:

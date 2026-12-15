@@ -6,7 +6,7 @@ using CheeseCAD.Model.Regeneration;
 namespace CheeseCAD.Model.Features;
 
 /// <summary>Revolves sketch profiles around an axis. Face names as for <see cref="ExtrudeFeature"/>.</summary>
-public sealed class RevolveFeature : Feature
+public sealed class RevolveFeature : Feature, IBodyOperation
 {
     public override string DisplayType => "Revolve";
 
@@ -17,6 +17,9 @@ public sealed class RevolveFeature : Feature
     public bool Flip { get; set; }
     public FeatureOperation Operation { get; set; } = FeatureOperation.NewBody;
     public List<string> Participants { get; set; } = [];
+
+    /// <inheritdoc/>
+    public List<string>? ExcludedBodies { get; set; }
 
     public override ModelState Execute(FeatureContext context, ModelState state)
     {
@@ -45,7 +48,7 @@ public sealed class RevolveFeature : Feature
         var result = profile.Revolve(origin, direction, angle);
         ProfileSweep.Check(this, result.Shape);
         var names = ProfileSweep.Names(context, result, entities, angle < 0);
-        return SolidOperation.Apply(context, state, result.Shape, names, Operation, Participants);
+        return SolidOperation.Apply(context, state, result.Shape, names, this);
     }
 
     /// <summary>

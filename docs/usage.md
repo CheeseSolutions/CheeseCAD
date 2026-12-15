@@ -5,7 +5,13 @@ parameters, sketches and timeline, and reloads the file when a script rewrites i
 Parameters can be edited in place (undoable). Double-click a parameter's name (or right-click ▸
 Rename) to rename it: every expression in the design that uses it follows, but scripts and
 `cheesecad set` command lines that name it don't. Right-click ▸ Delete removes a parameter
-nothing uses; otherwise it says what still does.
+nothing uses; otherwise it says what still does. Drag a name (or right-click ▸ Move up / Move down)
+to reorder; the order doesn't affect the values.
+
+While typing an expression (here, in a feature's dialog or for a sketch size), matching parameters
+are listed under the box: Up/Down chooses, Tab, Enter or a click fills one in, Ctrl+Space lists
+them all. Here, Enter applies the expression and Esc cancels it. One that doesn't work keeps the
+old value and is marked ⚠ until you correct or cancel it.
 
 Commands are on the ribbon (SOLID, SKETCH while editing a sketch, INSPECT), in the
 menus, and on right click in the viewport.
@@ -91,6 +97,10 @@ Inspect ▸ Measure (I): click one item for its size (area, length, diameter,
 volume, bounding box), or two for distance, axis-to-axis distance and angle.
 The measurements are drawn in the view too (distance line with its X/Y/Z legs,
 diameters, the bounding box).
+
+Join, cut and intersect apply to the bodies the new shape touches, leaving out those hidden while you create
+it. The choice is saved with the feature: showing or hiding a body later doesn't change the model. **Bodies**
+in the dialog shows it; click it, then click bodies to choose them yourself, or ✕ for the visible ones again.
 
 Browser: the eye shows or hides bodies and sketches (sketches a feature uses start
 hidden; hidden items are dimmed); double-click a name (or right-click ▸ Rename) to rename it,
