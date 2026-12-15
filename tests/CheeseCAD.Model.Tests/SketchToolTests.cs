@@ -202,6 +202,86 @@ public sealed class SketchToolTests
         Assert.DoesNotContain(editor.Feature.Entities, e => e.Id == "e3");
     }
 
+    /// <summary>
+    /// An arm ending in a round hand: a circle (e1) touching a big one (e2), two lines (e3, e4) tangent to the
+    /// hand that end on it, and the arm's construction centre line (e5).
+    /// </summary>
+    private static (SketchEditor Editor, Vec2 Center, double Radius, double Arm) Hand(double slack)
+    {
+        var doc = new Document();
+        var sketch = doc.Root.Add(new SketchFeature());
+        var (angle, r) = (2.6, 4.5);
+        var center = new Vec2(Math.Cos(angle), Math.Sin(angle)) * (30 - r);
+        var arm = -0.35;
+        var (along, side) = (new Vec2(Math.Cos(arm), Math.Sin(arm)), new Vec2(-Math.Sin(arm), Math.Cos(arm)));
+        SketchLine ArmLine(string id, double offset, bool construction = false)
+        {
+            var from = center + side * offset;
+            var to = from + along * 20;
+            return new SketchLine { Id = id, Start = (from.X, from.Y), End = (to.X, to.Y), Construction = construction };
+        }
+        sketch.Entities =
+        [
+            new SketchCircle { Id = "e1", Center = (center.X, center.Y), Radius = r },
+            new SketchCircle { Id = "e2", Center = (0, 0), Radius = 30 + slack },
+            ArmLine("e3", r + slack),
+            ArmLine("e4", -r - slack),
+            ArmLine("e5", 0, construction: true),
+        ];
+        sketch.Constraints =
+        [
+            new TangentConstraint { Id = "c1", A = "e1", B = "e2" },
+            new TangentConstraint { Id = "c2", A = "e3", B = "e1" },
+            new TangentConstraint { Id = "c3", A = "e4", B = "e1" },
+            new PointOnConstraint { Id = "c4", Point = "e3.start", Curve = "e1" },
+            new PointOnConstraint { Id = "c5", Point = "e4.start", Curve = "e1" },
+            new CoincidentConstraint { Id = "c6", A = "e5.start", B = "e1.center" },
+        ];
+        return (new SketchEditor(doc, sketch.Id), center, r, arm);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1e-7)]
+    [InlineData(-1e-7)]
+    [InlineData(1e-3)]
+    [InlineData(-1e-3)]
+    public void Trim_cuts_a_circle_where_tangent_lines_end_on_it(double slack)
+    {
+        var (editor, center, r, arm) = Hand(slack);
+        Vec2 OnHand(double fromArm) => center + new Vec2(Math.Cos(arm + fromArm), Math.Sin(arm + fromArm)) * r;
+
+        // The centre line cuts the inside in two.
+        Assert.True(editor.Trim(OnHand(0.8)));
+        Assert.True(editor.Trim(OnHand(-0.8)), editor.Message);
+
+        var hand = Curve<ArcCurve>(editor, "e1");
+        Assert.Equal(Math.PI, hand.EndAngle - hand.StartAngle, 1e-2);
+        Assert.True((hand.Start - Curve<LineCurve>(editor, "e3").Start).Length < Tolerance);
+        Assert.True((hand.End - Curve<LineCurve>(editor, "e4").Start).Length < Tolerance);
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Empty(editor.Solution.Conflicting);
+        Assert.Equal(4, editor.Feature.Entities.Count(e => e.Id != "e5"));
+    }
+
+    [Fact]
+    public void Trim_cuts_a_circle_where_it_touches_another()
+    {
+        var (editor, center, r, _) = Hand(1e-7);
+        // Between the upper arm line and the big circle.
+        var touch = Math.Atan2(center.Y, center.X);
+        Assert.True(editor.Trim(center + new Vec2(Math.Cos(touch - 0.3), Math.Sin(touch - 0.3)) * r), editor.Message);
+
+        var hand = Curve<ArcCurve>(editor, "e1");
+        Assert.True((hand.End - Curve<LineCurve>(editor, "e3").Start).Length < Tolerance);
+        Assert.True((hand.Start - center * (30 / center.Length)).Length < 0.05);
+        Assert.True(editor.Solution.Succeeded);
+
+        // The piece left at the touch point is not cut again right next to its end.
+        Assert.True(editor.Trim(center + new Vec2(Math.Cos(touch + 0.3), Math.Sin(touch + 0.3)) * r), editor.Message);
+        Assert.True((Curve<ArcCurve>(editor, "e1").Start - Curve<LineCurve>(editor, "e4").Start).Length < Tolerance);
+    }
+
     [Fact]
     public void Extend_reaches_the_next_curve()
     {
