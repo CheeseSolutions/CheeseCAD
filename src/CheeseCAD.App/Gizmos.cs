@@ -41,7 +41,7 @@ public static class Gizmos
         var h = Size(state);
         // Squares centred on the origin, like Fusion's, so part of each stays visible next to a model sitting on it.
         Gizmo Square(Vector3 u, Vector3 v, Vector3 color, string name, PlaneRef plane) =>
-            new(new SceneBody(BodyGeometry.Quad(-(u + v) * h, u * 2 * h, v * 2 * h), color, Opacity: 0.35f), name, Plane: plane);
+            new(new SceneBody(BodyGeometry.Quad(-(u + v) * h, u * 2 * h, v * 2 * h), color, Opacity: 0.35f, InFront: true), name, Plane: plane);
         var list = new List<Gizmo>
         {
             Square(Vector3.UnitX, Vector3.UnitY, Blue, "XY plane", PlaneRef.XY),
@@ -60,7 +60,7 @@ public static class Gizmos
             }
             var (u, v) = (V(plane.XDirection) * h * 2, V(plane.YDirection) * h * 2);
             var corner = V(plane.Origin) - (u + v) * 0.5f;
-            list.Add(new Gizmo(new SceneBody(BodyGeometry.Quad(corner, u, v), Amber, Opacity: 0.35f), feature.Name, Plane: new ConstructionPlaneRef(feature.Id)));
+            list.Add(new Gizmo(new SceneBody(BodyGeometry.Quad(corner, u, v), Amber, Opacity: 0.35f, InFront: true), feature.Name, Plane: new ConstructionPlaneRef(feature.Id)));
         }
         return list;
     }
