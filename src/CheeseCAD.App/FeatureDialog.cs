@@ -556,7 +556,8 @@ public sealed class FeatureDialog : IPanelTool
             InnerRightContent = unit.Length == 0 ? null : new TextBlock { Text = unit, Foreground = Ui.HeaderBrush, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
         };
         ToolTip.SetTip(box, unit.Length == 0 ? "A number or an expression" : $"Plain numbers are {(unit == "°" ? "degrees" : "mm")}; also e.g. 1 in, wall * 2");
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document));
+        DispatcherTimer timer = null!;
         void Commit()
         {
             timer.Stop();
@@ -578,7 +579,7 @@ public sealed class FeatureDialog : IPanelTool
             set(text);
             Changed();
         }
-        timer.Tick += (_, _) => Commit();
+        timer = suggestions.AfterTyping(Commit);
         box.TextChanged += (_, _) =>
         {
             if (!_refreshing)
@@ -595,7 +596,7 @@ public sealed class FeatureDialog : IPanelTool
                 Commit();
             }
         };
-        Add(label, box, visible, () =>
+        Add(label, suggestions.View, visible, () =>
         {
             if (!box.IsFocused)
             {
@@ -1362,6 +1363,7 @@ public sealed class FeatureDialog : IPanelTool
                     box.BorderBrush = null;
                     Changed();
                 }
+                var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document));
                 box.LostFocus += (_, _) => Commit();
                 box.KeyDown += (_, e) =>
                 {
@@ -1370,7 +1372,7 @@ public sealed class FeatureDialog : IPanelTool
                         Commit();
                     }
                 };
-                panel.Children.Add(Labelled(input.Name, box));
+                panel.Children.Add(Labelled(input.Name, suggestions.View));
             }
         }));
         _rows.Children.Add(panel);

@@ -116,6 +116,25 @@ public sealed class Document
         Parameters.Remove(parameter);
     }
 
+    /// <summary>Moves a parameter to <paramref name="index"/> in the list. The order is only for reading: expressions may refer to later ones.</summary>
+    public void MoveParameter(string name, int index)
+    {
+        var parameter = Parameters.Find(p => p.Name == name) ?? throw new ModelException($"There is no parameter '{name}'.");
+        Parameters.Remove(parameter);
+        Parameters.Insert(Math.Clamp(index, 0, Parameters.Count), parameter);
+    }
+
+    /// <summary>Parameters that <paramref name="name"/>'s expression can refer to: all but itself and those that depend on it.</summary>
+    public IReadOnlyList<string> ReferableParameters(string name)
+    {
+        var dependent = new HashSet<string>(StringComparer.Ordinal) { name };
+        while (Parameters.Where(p => !dependent.Contains(p.Name) && p.Expression.Dependencies.Overlaps(dependent)).ToList() is { Count: > 0 } more)
+        {
+            dependent.UnionWith(more.Select(p => p.Name));
+        }
+        return [.. Parameters.Select(p => p.Name).Where(n => !dependent.Contains(n))];
+    }
+
     private static JsonSerializerOptions VisitingOptions(Func<Expr, Expr> visit)
     {
         // A converter in the options wins over the one named on the Expr type.

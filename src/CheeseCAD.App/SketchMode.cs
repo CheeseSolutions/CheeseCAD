@@ -326,11 +326,11 @@ public sealed class SketchMode : IViewportTool, IDisposable
         // Starts at 2 mm (a typical printed wall); the box then edits the new parameter.
         if (Editor.Offset(2) is { } parameter)
         {
-            OpenValueBox(_pointer, "2 mm", text => Editor.SetParameter(parameter, text), $"{parameter} (negative: other side)");
+            OpenValueBox(_pointer, "2 mm", text => Editor.SetParameter(parameter, text), $"{parameter} (negative: other side)", parameter);
         }
     }
 
-    private void OpenValueBox(Point at, string initial, Func<string, bool> apply, string? label = null)
+    private void OpenValueBox(Point at, string initial, Func<string, bool> apply, string? label = null, string parameter = "")
     {
         CloseDimensionBox();
         var box = new TextBox
@@ -342,8 +342,9 @@ public sealed class SketchMode : IViewportTool, IDisposable
             Background = AppTheme.Brush(ThemeKeys.Background),
         };
         ToolTip.SetTip(box, (label is null ? "" : label + "\n") + "Plain numbers are mm (angles: degrees). Enter applies · Esc closes · parameters work, e.g. wall * 2");
-        Canvas.SetLeft(box, at.X - 75);
-        Canvas.SetTop(box, at.Y - 14);
+        var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document, parameter));
+        Canvas.SetLeft(suggestions.View, at.X - 75);
+        Canvas.SetTop(suggestions.View, at.Y - 14);
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -361,7 +362,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             }
         };
         box.LostFocus += (_, _) => CloseDimensionBox(focusViewport: false);
-        _inputLayer.Children.Add(box);
+        _inputLayer.Children.Add(suggestions.View);
         _dimensionBox = box;
         // Focus once laid out (and after the click that opened it has finished with the viewport).
         Dispatcher.UIThread.Post(() =>
@@ -374,12 +375,15 @@ public sealed class SketchMode : IViewportTool, IDisposable
         }, DispatcherPriority.Loaded);
     }
 
+    /// <summary>What holds a value box and its suggestions on the input layer.</summary>
+    private static Control Cell(TextBox box) => (Control)box.Parent!;
+
     private void CloseDimensionBox(bool focusViewport = true)
     {
         if (_dimensionBox is { } box)
         {
             _dimensionBox = null;
-            _inputLayer.Children.Remove(box);
+            _inputLayer.Children.Remove(Cell(box));
             if (focusViewport)
             {
                 _viewport.Focus();
@@ -419,8 +423,8 @@ public sealed class SketchMode : IViewportTool, IDisposable
             var (box, input) = (_inputBoxes[i], inputs[i]);
             if (ToScreen(input.Anchor) is { } at)
             {
-                Canvas.SetLeft(box, at.X - box.Width / 2);
-                Canvas.SetTop(box, at.Y - 13);
+                Canvas.SetLeft(Cell(box), at.X - box.Width / 2);
+                Canvas.SetTop(Cell(box), at.Y - 13);
             }
             if (!Typed(box) && box.Text != input.Text)
             {
@@ -464,6 +468,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
         ToolTip.SetTip(box, $"{input.Name}: type a value or expression (plain numbers are {(input.IsAngle ? "degrees" : "mm")}), "
             + "e.g. 20, 1 in, wall * 2. Tab: next size · Enter: place · Esc: stop drawing. Typed sizes become dimensions.");
         _shownText[box] = input.Text;
+        var suggestions = new ReferenceSuggestions(box, () => ReferenceSuggestions.Parameters(_session.Document));
         box.GotFocus += (_, _) =>
         {
             if (_inputBoxes.IndexOf(box) is >= 0 and var i)
@@ -474,6 +479,10 @@ public sealed class SketchMode : IViewportTool, IDisposable
         };
         box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (suggestions.Takes(e.Key))
+            {
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Tab:
@@ -497,7 +506,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
                     break;
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        _inputLayer.Children.Add(box);
+        _inputLayer.Children.Add(suggestions.View);
         return box;
     }
 
@@ -529,7 +538,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
         }
         foreach (var box in _inputBoxes)
         {
-            _inputLayer.Children.Remove(box);
+            _inputLayer.Children.Remove(Cell(box));
         }
         _inputBoxes.Clear();
         _shownText.Clear();
@@ -861,6 +870,7 @@ public sealed class SketchOverlay : Control
     private static IBrush SelectedBrush => AppTheme.Brush(AppTheme.Selection);
     private static IBrush HoverBrush => AppTheme.Brush(AppTheme.PreSelection);
     private static IBrush PreviewBrush => AppTheme.Brush(ThemeKeys.TextMuted);
+    private static IBrush RemovedBrush => AppTheme.Brush(ThemeKeys.Danger);
     private static IBrush DimBrush => AppTheme.Brush(ThemeKeys.TextFaint);
     private static IBrush AnnotationBack => AppTheme.Brush(ThemeKeys.Background, 0.85);
     private static IBrush DimensionBrush => AppTheme.Brush(ThemeKeys.Text);
@@ -921,6 +931,9 @@ public sealed class SketchOverlay : Control
 
         IBrush StateBrush(string reference) => solution.IsFixed(reference) ? Fixed : Free;
 
+        // Trimming: only the piece a click removes lights up, not the whole curve under the pointer.
+        var trimming = editor.Tool == SketchTool.Trim && editor.Preview.Count > 0;
+
         foreach (var (id, curve) in solution.Curves)
         {
             if (curve is PointCurve)
@@ -928,9 +941,10 @@ public sealed class SketchOverlay : Control
                 continue;
             }
             var item = new SketchItem(SketchItemKind.Curve, id);
+            var isHovered = hovered == item && !trimming;
             var isConstruction = construction.Contains(id);
-            var brush = selection.Contains(item) ? SelectedBrush : hovered == item ? HoverBrush : isConstruction ? ConstructionBrush : StateBrush(id);
-            var width = hovered == item || selection.Contains(item) ? 2.6 : 1.6;
+            var brush = selection.Contains(item) ? SelectedBrush : isHovered ? HoverBrush : isConstruction ? ConstructionBrush : StateBrush(id);
+            var width = isHovered || selection.Contains(item) ? 2.6 : 1.6;
             DrawCurve(context, P, curve, new Pen(brush, width, isConstruction ? DashStyle.Dash : null));
         }
         foreach (var axis in new[] { "x-axis", "y-axis" })
@@ -943,9 +957,10 @@ public sealed class SketchOverlay : Control
             }
         }
 
+        var previewPen = trimming ? new Pen(RemovedBrush, 4) : new Pen(PreviewBrush, 1.4, DashStyle.Dash);
         foreach (var preview in editor.Preview)
         {
-            DrawCurve(context, P, preview, new Pen(PreviewBrush, 1.4, DashStyle.Dash));
+            DrawCurve(context, P, preview, previewPen);
         }
 
         // Points: one square per location (the first reference there decides its state).
