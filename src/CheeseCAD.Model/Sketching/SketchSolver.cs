@@ -105,6 +105,8 @@ public static class SketchSolver
         private readonly Dictionary<string, SolverCircle> _circles = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SolverArc> _arcs = new(StringComparer.Ordinal);
         private readonly SolveSettle? _settle;
+        /// <summary>Symmetric constraints of which a mirrored arc implies one half; the value says which half is still needed.</summary>
+        private readonly Dictionary<string, bool> _partlyImplied = new(StringComparer.Ordinal);
         private string _current = "";
 
         public Builder(Dictionary<string, SketchCurve> start, ParameterValues parameters, SolveSettle? settle)
@@ -141,6 +143,7 @@ public static class SketchSolver
                         break;
                 }
             }
+            FindMirroredArcs(constraints);
             CreateGeometry(moved, pin);
             if (!pin)
             {
@@ -391,6 +394,9 @@ public static class SketchSolver
                 case SymmetricConstraint c when IsPoint(c.About):
                     s.Symmetric(P(c.A), P(c.B), P(c.About), tag);
                     break;
+                case SymmetricConstraint c when _partlyImplied.TryGetValue(c.Id, out var across):
+                    AddHalfSymmetric(P(c.A), P(c.B), Line(c.About), across, tag);
+                    break;
                 case SymmetricConstraint c:
                     s.Symmetric(P(c.A), P(c.B), Line(c.About), tag);
                     break;
@@ -484,6 +490,104 @@ public static class SketchSolver
             var (x1, y1) = _system.Position(line.P1);
             var (x2, y2) = _system.Position(line.P2);
             return Math.Atan2(y2 - y1, x2 - x1);
+        }
+
+        /// <summary>
+        /// Finds arcs whose centre and both ends are mirrored (onto another arc, or onto the arc itself). That is one
+        /// condition too many: with the centre and one end mirrored the radii are equal, so the other end can only be off
+        /// along the arc. One of its two conditions settles that: the one that changes most in that direction.
+        /// </summary>
+        private void FindMirroredArcs(IReadOnlyList<SketchConstraint> constraints)
+        {
+            var symmetric = constraints.OfType<SymmetricConstraint>()
+                .Where(c => _parent.ContainsKey(c.A) && _parent.ContainsKey(c.B) && !_parent.ContainsKey(c.About)).ToList();
+            var arcs = _start.Where(c => c.Value is ArcCurve).Select(c => c.Key).ToList();
+            foreach (var group in symmetric.GroupBy(c => c.About))
+            {
+                var about = group.Key;
+                if (AxisDirection(about) is not { } axis)
+                {
+                    continue;
+                }
+                var onAxis = constraints.OfType<PointOnConstraint>().Where(c => c.Curve == about && _parent.ContainsKey(c.Point)).Select(c => Find(c.Point)).ToHashSet(StringComparer.Ordinal);
+                if (about is XAxis or YAxis)
+                {
+                    onAxis.Add(Find(Origin));
+                }
+                foreach (var end in new[] { $"{about}.start", $"{about}.end" }.Where(_parent.ContainsKey))
+                {
+                    onAxis.Add(Find(end));
+                }
+                var images = new Dictionary<(string, string), SymmetricConstraint>();
+                foreach (var c in group)
+                {
+                    images[(Find(c.A), Find(c.B))] = images[(Find(c.B), Find(c.A))] = c;
+                }
+                // The constraint that mirrors one point onto the other; also true without one for a point on the axis.
+                bool Mirrored(string a, string b, out SymmetricConstraint? by)
+                {
+                    by = null;
+                    return Find(a) == Find(b) ? onAxis.Contains(Find(a)) : images.TryGetValue((Find(a), Find(b)), out by);
+                }
+                for (var i = 0; i < arcs.Count; i++)
+                {
+                    for (var j = i; j < arcs.Count; j++)
+                    {
+                        var (a, b) = (arcs[i], arcs[j]);
+                        // Mirroring turns an arc around: the start's image is the other's end.
+                        if (!Mirrored($"{a}.center", $"{b}.center", out var centers)
+                            || !Mirrored($"{a}.start", $"{b}.end", out var starts)
+                            || !Mirrored($"{a}.end", $"{b}.start", out var ends))
+                        {
+                            continue;
+                        }
+                        var center = _position[$"{a}.center"];
+                        if (ends is not null && !_partlyImplied.ContainsKey(ends.Id))
+                        {
+                            _partlyImplied[ends.Id] = NeedsAcross(_position[$"{a}.end"] - center);
+                        }
+                        else if (starts is not null && !_partlyImplied.ContainsKey(starts.Id))
+                        {
+                            _partlyImplied[starts.Id] = NeedsAcross(_position[$"{a}.start"] - center);
+                        }
+                        else if (centers is not null && ends is null && starts is null)
+                        {
+                            // Both ends on the axis: the centre is on their bisector, so only its side distance is open.
+                            _partlyImplied[centers.Id] = true;
+                        }
+                    }
+                }
+
+                // Moving along the arc is at right angles to the radius, so a radius along the axis means moving across it.
+                bool NeedsAcross(Vec2 radius) => Math.Abs(radius.X * axis.X + radius.Y * axis.Y) > Math.Abs(radius.X * axis.Y - radius.Y * axis.X);
+            }
+        }
+
+        private Vec2? AxisDirection(string line)
+        {
+            var d = line switch
+            {
+                XAxis => new Vec2(1, 0),
+                YAxis => new Vec2(0, 1),
+                _ => _start.GetValueOrDefault(line) is LineCurve l ? l.End - l.Start : Vec2.Zero,
+            };
+            return d.Length < 1e-12 ? null : d * (1 / d.Length);
+        }
+
+        /// <summary>One half of a symmetry: equally far from the line (<paramref name="across"/>), or level with each other along it.</summary>
+        private void AddHalfSymmetric(SolverPoint a, SolverPoint b, SolverLine about, bool across, int tag)
+        {
+            var between = _system.AddLine(a, b);
+            if (!across)
+            {
+                _system.Perpendicular(between, about, tag);
+                return;
+            }
+            var (ax, ay) = _system.Position(a);
+            var (bx, by) = _system.Position(b);
+            var middle = _system.AddPoint((ax + bx) / 2, (ay + by) / 2);
+            _system.Midpoint(middle, between, tag);
+            _system.PointOnCurve(middle, about, tag);
         }
 
         private void AddTangent(TangentConstraint c, int tag)
