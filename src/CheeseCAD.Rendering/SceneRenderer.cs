@@ -308,7 +308,10 @@ public sealed class SceneRenderer : IDisposable
         if (id.Kind == PickKind.Edge && id.Index < body.Geometry.EdgeRanges.Length)
         {
             var (first, count) = body.Geometry.EdgeRanges[id.Index];
+            // On a see-through body (a feature preview) all of it shows: the result may bury it, e.g. under a new fillet.
+            _gl.DepthFunc(body.IsGhost ? DepthFunction.Always : DepthFunction.Lequal);
             DrawSegments(frame, body.Segments, null, first, count, 3.5f, color, depthBias: 1e-4f);
+            _gl.DepthFunc(DepthFunction.Lequal);
         }
         else if (id.Kind == PickKind.Vertex && id.Index < body.Geometry.Vertices.Length / 3)
         {
