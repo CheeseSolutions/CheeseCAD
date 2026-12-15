@@ -31,6 +31,16 @@ internal static class DevInput
 
     private static int EnumValue(string type, string name) => (int)Enum.Parse(Base.GetType(type)!, name);
 
+    private static string? TextOf(KeyGesture gesture) => gesture switch
+    {
+        { Key: Key.Escape } => "\u001b",
+        { Key: Key.Space, KeyModifiers: KeyModifiers.None } => " ",
+        { Key: >= Key.A and <= Key.Z, KeyModifiers: KeyModifiers.Shift } => gesture.Key.ToString(),
+        { Key: >= Key.A and <= Key.Z, KeyModifiers: KeyModifiers.None } => gesture.Key.ToString().ToLowerInvariant(),
+        { Key: >= Key.D0 and <= Key.D9, KeyModifiers: KeyModifiers.None } => ((char)('0' + (gesture.Key - Key.D0))).ToString(),
+        _ => null,
+    };
+
     public static void Send(TopLevel top, Visual viewport, string step)
     {
         try
@@ -42,12 +52,19 @@ internal static class DevInput
             var time = (ulong)Environment.TickCount64;
             if (step.StartsWith("rawkey:", StringComparison.Ordinal))
             {
-                var key = (int)Enum.Parse<Key>(step[7..]);
+                var gesture = KeyGesture.Parse(step[7..]);
+                var key = (int)gesture.Key;
                 var keyboard = Base.GetType("Avalonia.Input.KeyboardDevice")!.GetProperty("Instance", All)!.GetValue(null);
                 foreach (var kind in new[] { "KeyDown", "KeyUp" })
                 {
-                    input((RawInputEventArgs)New("Avalonia.Input.Raw.RawKeyEventArgs", keyboard, time++, root,
-                        EnumValue("Avalonia.Input.Raw.RawKeyEventType", kind), key, 0, 0, "", 0));
+                    var args = (RawInputEventArgs)New("Avalonia.Input.Raw.RawKeyEventArgs", keyboard, time++, root,
+                        EnumValue("Avalonia.Input.Raw.RawKeyEventType", kind), key, (int)gesture.KeyModifiers, 0, "", 0);
+                    input(args);
+                    // Like the backends: a key nothing handled arrives as text too (Esc as its control character).
+                    if (kind == "KeyDown" && args.GetType().GetProperty("Handled", All)?.GetValue(args) is not true && TextOf(gesture) is { } text)
+                    {
+                        input((RawInputEventArgs)New("Avalonia.Input.Raw.RawTextInputEventArgs", keyboard, time++, root, text));
+                    }
                 }
                 return;
             }
