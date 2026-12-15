@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -23,6 +25,9 @@ public sealed class App : Application
         Styles.AddRange(ButtonStyles());
         // The suite theme (CheeseSolutions.Avalonia): the saved choice, System by default.
         AppTheme.Start(this, Settings.Load().Theme);
+        // Keys such as Esc also arrive as text (a control character), which a text box would insert as a symbol.
+        InputElement.TextInputEvent.AddClassHandler<TextBox>(
+            (_, e) => e.Handled |= e.Text is { Length: > 0 } text && text.All(char.IsControl), RoutingStrategies.Tunnel);
     }
 
     /// <summary>

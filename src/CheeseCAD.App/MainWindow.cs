@@ -261,7 +261,7 @@ public sealed class MainWindow : Window
                     {
                         action();
                     }
-                }, () => _viewport.Tool is not null || (enabled?.Invoke() ?? true));
+                }, () => !IsTyping(keys) && (_viewport.Tool is not null || (enabled?.Invoke() ?? true)));
                 _commands.Add(key);
                 target.Add(new KeyBinding { Gesture = keys, Command = key });
             }
@@ -497,6 +497,10 @@ public sealed class MainWindow : Window
         return ribbon;
     }
 
+    /// <summary>Whether a shortcut such as Shift+H is a capital being typed in a text box.</summary>
+    private bool IsTyping(KeyGesture keys) =>
+        keys.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && FocusManager?.GetFocusedElement() is TextBox;
+
     /// <summary>Offers a shortcut key to the active tool first (not while typing in a text box).</summary>
     private bool ToolTakesKey(KeyGesture keys) =>
         _viewport.Tool is { } tool && FocusManager?.GetFocusedElement() is not TextBox && tool.KeyDown(keys.Key, keys.KeyModifiers);
@@ -566,6 +570,7 @@ public sealed class MainWindow : Window
             SelectionChanged();
         };
         _parameters.Message += ShowMessage;
+        _parameters.Left += () => _viewport.Focus();
         _timeline.FeatureClicked += ShowFeature;
         _timeline.SuppressToggled += f => _session.Edit(f.Suppressed ? $"Unsuppress {f.Name}" : $"Suppress {f.Name}", d =>
         {
