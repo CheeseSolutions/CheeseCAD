@@ -250,7 +250,7 @@ public sealed class FeatureDialog : IPanelTool
     }
 
     public Control Panel { get; }
-    public IReadOnlyList<SceneBody> ExtraBodies => _resultBodies.Count == 0 ? _extra : [.. _extra, .. _resultBodies];
+    public IReadOnlyList<SceneBody> ExtraBodies => _resultBodies.Count == 0 ? _extra : [.. _extra, .. _resultBodies.Select(b => b.Scene with { Visible = !_bodyHidden(b.Id) })];
     public IReadOnlyCollection<PickId> Highlighted => _highlighted;
 
     /// <summary>While picking profiles the feature stays built, drawn see-through over its profiles.</summary>
@@ -264,7 +264,7 @@ public sealed class FeatureDialog : IPanelTool
     // While picking, the model is rolled back to the feature's input (drawn see-through and
     // clickable); the result with the feature is built on the side and drawn solid under it.
     private readonly Regenerator _resultRegenerator = new();
-    private List<SceneBody> _resultBodies = [];
+    private List<(string Id, SceneBody Scene)> _resultBodies = [];
     private Func<RegenResult>? _pendingResult;
     private bool _resultRunning;
 
@@ -309,7 +309,7 @@ public sealed class FeatureDialog : IPanelTool
                 var result = run();
                 // Only worth showing when the feature built; otherwise the input is all there is.
                 return result.Features.Any(f => f.FeatureId == _feature.Id && f.State is FeatureState.Ok or FeatureState.Warning)
-                    ? result.State.Bodies.Select(b => DesignSession.GeometryFor(b.Shape)).ToList()
+                    ? result.State.Bodies.Select(b => (b.Id, Geometry: DesignSession.GeometryFor(b.Shape))).ToList()
                     : [];
             }
             catch (Exception e) when (e is ModelException or KernelException)
@@ -320,7 +320,7 @@ public sealed class FeatureDialog : IPanelTool
         {
             if (!_closedAlready && Picking && _active is not null and not { Regions: true })
             {
-                _resultBodies = [.. (task.IsCompletedSuccessfully ? task.Result : []).Select((g, i) => new SceneBody(g, MainWindow.Palette[i % MainWindow.Palette.Length], Pickable: false))];
+                _resultBodies = [.. (task.IsCompletedSuccessfully ? task.Result : []).Select((b, i) => (b.Id, new SceneBody(b.Geometry, MainWindow.Palette[i % MainWindow.Palette.Length], Pickable: false)))];
                 SceneChanged?.Invoke();
             }
             RunResultPreview();
