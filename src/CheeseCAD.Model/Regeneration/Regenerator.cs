@@ -91,7 +91,7 @@ public sealed class Regenerator
                 }
                 catch (Exception e) when (e is ModelException or KernelException or Expressions.ExpressionException or Sketch.SolverException)
                 {
-                    status = new FeatureStatus(feature.Id, feature.Name, FeatureState.Error, e.Message, watch.Elapsed, false);
+                    status = new FeatureStatus(feature.Id, feature.Name, FeatureState.Error, Describe(feature, e), watch.Elapsed, false);
                 }
             }
             _cache[feature.Id] = new CacheEntry(key, state, status);
@@ -136,6 +136,11 @@ public sealed class Regenerator
             }
         }
     }
+
+    // Raw kernel errors ("Standard_Failure: Courbes non jointives") mean nothing to a user.
+    private static string Describe(Feature feature, Exception e) => e is KernelException && e.Message.StartsWith("Standard_", StringComparison.Ordinal)
+        ? $"{feature.DisplayType} can't be made here. Try a different size or selection."
+        : e.Message;
 
     private static bool HasVolume(Shape shape)
     {

@@ -173,6 +173,8 @@ int32_t cc_boolean(int32_t op, const cc_shape* object, const cc_shape* tool, cc_
         tools.Append(tool->shape);
         algo->SetArguments(arguments);
         algo->SetTools(tools);
+        // Bodies are kept for the timeline and undo: without this the boolean adjusts its arguments' tolerances in place.
+        algo->SetNonDestructive(Standard_True);
         algo->Build();
         if (!algo->IsDone() || algo->HasErrors()) {
             return fail(CC_ERR_GEOMETRY, "boolean operation failed");
