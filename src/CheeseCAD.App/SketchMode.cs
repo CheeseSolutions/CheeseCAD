@@ -861,6 +861,7 @@ public sealed class SketchOverlay : Control
     private static IBrush SelectedBrush => AppTheme.Brush(AppTheme.Selection);
     private static IBrush HoverBrush => AppTheme.Brush(AppTheme.PreSelection);
     private static IBrush PreviewBrush => AppTheme.Brush(ThemeKeys.TextMuted);
+    private static IBrush RemovedBrush => AppTheme.Brush(ThemeKeys.Danger);
     private static IBrush DimBrush => AppTheme.Brush(ThemeKeys.TextFaint);
     private static IBrush AnnotationBack => AppTheme.Brush(ThemeKeys.Background, 0.85);
     private static IBrush DimensionBrush => AppTheme.Brush(ThemeKeys.Text);
@@ -921,6 +922,9 @@ public sealed class SketchOverlay : Control
 
         IBrush StateBrush(string reference) => solution.IsFixed(reference) ? Fixed : Free;
 
+        // Trimming: only the piece a click removes lights up, not the whole curve under the pointer.
+        var trimming = editor.Tool == SketchTool.Trim && editor.Preview.Count > 0;
+
         foreach (var (id, curve) in solution.Curves)
         {
             if (curve is PointCurve)
@@ -928,9 +932,10 @@ public sealed class SketchOverlay : Control
                 continue;
             }
             var item = new SketchItem(SketchItemKind.Curve, id);
+            var isHovered = hovered == item && !trimming;
             var isConstruction = construction.Contains(id);
-            var brush = selection.Contains(item) ? SelectedBrush : hovered == item ? HoverBrush : isConstruction ? ConstructionBrush : StateBrush(id);
-            var width = hovered == item || selection.Contains(item) ? 2.6 : 1.6;
+            var brush = selection.Contains(item) ? SelectedBrush : isHovered ? HoverBrush : isConstruction ? ConstructionBrush : StateBrush(id);
+            var width = isHovered || selection.Contains(item) ? 2.6 : 1.6;
             DrawCurve(context, P, curve, new Pen(brush, width, isConstruction ? DashStyle.Dash : null));
         }
         foreach (var axis in new[] { "x-axis", "y-axis" })
@@ -943,9 +948,10 @@ public sealed class SketchOverlay : Control
             }
         }
 
+        var previewPen = trimming ? new Pen(RemovedBrush, 4) : new Pen(PreviewBrush, 1.4, DashStyle.Dash);
         foreach (var preview in editor.Preview)
         {
-            DrawCurve(context, P, preview, new Pen(PreviewBrush, 1.4, DashStyle.Dash));
+            DrawCurve(context, P, preview, previewPen);
         }
 
         // Points: one square per location (the first reference there decides its state).
