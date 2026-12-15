@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.8.0] - 2026-12-15
+
+### Changed
+- New icons for the equal and midpoint constraints, easier to tell from parallel.
+
+### Fixed
+- Curves can be made construction in a sketch that can't be solved at the moment, and the sketch's status line says when that is the case.
+- Edges picked in a dialog stay fully visible while the result is previewed, also where the result covers them.
+- Faces in the same plane, of touching bodies, selections or a feature preview, no longer flicker and show through each other in patches.
+- Mirrored arcs no longer come with a redundant constraint, also in sketches mirrored before.
+- Sketch offset keeps outlines joined where a line meets an arc at a corner, offset circles and arcs follow the offset parameter, and smooth outlines no longer get redundant distances.
+- Sketch trim cuts at the points where curves touch, such as the end of a line tangent to a circle, and joins the new end to that line.
+- The 3D view no longer flashes black when it changes size, such as when the update bar opens or closes or a panel is resized.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added
