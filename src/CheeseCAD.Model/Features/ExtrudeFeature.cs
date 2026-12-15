@@ -71,6 +71,7 @@ public sealed class ExtrudeFeature : Feature, IBodyOperation
         }
 
         var result = profile.Prism(normal * length);
+        ProfileSweep.Check(this, result.Shape);
         var names = ProfileSweep.Names(context, result, entities, length < 0);
         return SolidOperation.Apply(context, state, result.Shape, names, this);
     }
@@ -78,6 +79,18 @@ public sealed class ExtrudeFeature : Feature, IBodyOperation
 
 internal static class ProfileSweep
 {
+    /// <summary>
+    /// Refuses a solid with broken geometry. It comes from a profile whose regions don't unite cleanly (curves that
+    /// almost coincide), and everything built on it would be unreliable: booleans with it can even run out of memory.
+    /// </summary>
+    public static void Check(Feature feature, Shape solid)
+    {
+        if (!solid.IsValid)
+        {
+            throw new ModelException($"{feature.DisplayType}: the picked profiles don't form a clean area (curves that almost coincide?). Pick fewer profiles, or tidy up the sketch.");
+        }
+    }
+
     /// <summary>Face names for a swept profile: caps plus one side role per sketch entity.</summary>
     public static System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableHashSet<string>> Names(
         FeatureContext context, OperationResult result, string?[] edgeEntities, bool reversed)

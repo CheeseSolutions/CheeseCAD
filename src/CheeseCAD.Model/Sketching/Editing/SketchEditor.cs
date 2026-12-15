@@ -535,8 +535,14 @@ public sealed partial class SketchEditor
         var current = _dragSolution ?? Solution;
         var reached = _dragSolution is null ? new Vec2(0, 0) : _dragDelta;
         SketchSolution? last = null;
+        var time = System.Diagnostics.Stopwatch.StartNew();
         for (var guard = 0; guard < 64 && (delta - reached).Length > 1e-12; guard++)
         {
+            // A big sketch pulled where it can't go takes many tiny steps; the next pointer move carries on from here.
+            if (last is not null && time.ElapsedMilliseconds > 60)
+            {
+                break;
+            }
             var step = delta - reached;
             // A step about as long as the geometry is big can land on another solution (a
             // hexagon folds into a triangle when its corner jumps across it), so take small ones.
@@ -546,7 +552,7 @@ public sealed partial class SketchEditor
                 step *= most / step.Length;
             }
             SketchSolution? next = null;
-            for (var split = 0; split < 6; split++)
+            for (var split = 0; split < 6 && (split == 0 || time.ElapsedMilliseconds < 120); split++)
             {
                 next = DragStep(current, origins, reached, reached + step);
                 if (next is not null)
@@ -1147,7 +1153,9 @@ public sealed partial class SketchEditor
             });
             constraints.AddRange(Inferred(f, center, $"{id}.center"));
             constraints.AddRange(Inferred(f, start, $"{id}.start"));
-            if (end.PointRef is { } p)
+            // The third click gives the direction; a point that isn't on the arc can't be its end too. Joining them
+            // anyway would drag the rest of the sketch along.
+            if (end.PointRef is { } p && Math.Abs((end.Position - c).Length - radius) < PickPixels * _pixel)
             {
                 constraints.Add(new CoincidentConstraint { Id = f.NewConstraintId(), A = $"{id}.end", B = p });
             }
@@ -1669,7 +1677,8 @@ public sealed partial class SketchEditor
         {
             LineCurve l => (l.End - l.Start).Length,
             CircleCurve k => k.Radius,
-            ArcCurve a => a.Radius,
+            // An arc whose ends meet (no sweep, or a full turn) has no edge.
+            ArcCurve a => a.Radius * Math.Min(1, Math.Abs(Math.IEEERemainder(a.EndAngle - a.StartAngle, 2 * Math.PI))),
             _ => double.PositiveInfinity,
         };
         foreach (var (id, curve) in after.Curves)

@@ -48,8 +48,7 @@ internal static class Ui
 public sealed class BrowserPanel : UserControl
 {
     private readonly StackPanel _content = new();
-    private readonly HashSet<string> _hidden = [];
-    private readonly Dictionary<string, bool> _sketchShown = new(StringComparer.Ordinal);
+    private readonly Visibility _shown = new();
     private DesignSession? _session;
 
     public BrowserPanel()
@@ -59,13 +58,13 @@ public sealed class BrowserPanel : UserControl
     }
 
     /// <summary>Body ids the user hid.</summary>
-    public IReadOnlySet<string> Hidden => _hidden;
+    public IReadOnlySet<string> Hidden => _shown.HiddenBodies;
 
     /// <summary>Whether a sketch is shown when the user hasn't said (Fusion: until a feature uses it).</summary>
     public Func<string, bool>? SketchShownByDefault { get; set; }
 
     public bool SketchShown(string sketchId) =>
-        _sketchShown.TryGetValue(sketchId, out var shown) ? shown : SketchShownByDefault?.Invoke(sketchId) ?? true;
+        _shown.Sketch(sketchId) ?? SketchShownByDefault?.Invoke(sketchId) ?? true;
 
     /// <summary>A body or sketch was shown or hidden.</summary>
     public event Action? VisibilityChanged;
@@ -85,6 +84,7 @@ public sealed class BrowserPanel : UserControl
     public void Update(DesignSession session)
     {
         _session = session;
+        _shown.Follow(session.Document);
         // Clearing the rows can end an in-place rename (its box loses focus), which updates again:
         // run that after this one instead of inside it, or the rows are added twice.
         if (_updating)
@@ -123,17 +123,10 @@ public sealed class BrowserPanel : UserControl
             var row = Row(
                 "shell",
                 body.Name,
-                !_hidden.Contains(id),
+                !_shown.HiddenBodies.Contains(id),
                 shown =>
                 {
-                    if (shown)
-                    {
-                        _hidden.Remove(id);
-                    }
-                    else
-                    {
-                        _hidden.Add(id);
-                    }
+                    _shown.ShowBody(id, shown);
                     VisibilityChanged?.Invoke();
                 },
                 name => BodyRenamed?.Invoke(id, name),
@@ -169,7 +162,7 @@ public sealed class BrowserPanel : UserControl
                     SketchShown(id),
                     shown =>
                     {
-                        _sketchShown[id] = shown;
+                        _shown.ShowSketch(id, shown);
                         VisibilityChanged?.Invoke();
                     },
                     name => SketchRenamed?.Invoke(id, name),
