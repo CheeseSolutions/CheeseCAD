@@ -15,6 +15,9 @@ namespace CheeseCAD.App;
 /// </summary>
 public abstract class GlControl : Control
 {
+    /// <summary>GL_DEPTH_COMPONENT24: in every desktop OpenGL and OpenGL ES 3.0, which the renderer needs anyway.</summary>
+    private const int DepthComponent24 = 0x81A6;
+
     private Compositor? _compositor;
     private Task<bool>? _initialization;
     private ICompositionGlContext? _context;
@@ -199,8 +202,9 @@ public abstract class GlControl : Control
         }
         _depthBuffer = gl.GenRenderbuffer();
         gl.BindRenderbuffer(GL_RENDERBUFFER, _depthBuffer);
-        gl.RenderbufferStorage(GL_RENDERBUFFER,
-            _context!.GlContext.Version.Type == GlProfileType.OpenGLES ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT,
+        // The renderer's layers are a number of depth steps apart (SceneRenderer.SetLayer): with 16 bits, the default
+        // on OpenGL ES (ANGLE on Windows), those are so large that hidden bodies show through.
+        gl.RenderbufferStorage(GL_RENDERBUFFER, DepthComponent24,
             size.Width, size.Height);
         gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, _depthBuffer);
         gl.BindRenderbuffer(GL_RENDERBUFFER, oldRenderbuffer);
