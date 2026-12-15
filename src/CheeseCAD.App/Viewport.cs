@@ -4,7 +4,6 @@ using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.OpenGL;
-using Avalonia.OpenGL.Controls;
 using Avalonia.Rendering;
 using Avalonia.Threading;
 using CheeseCAD.Kernel;
@@ -48,7 +47,7 @@ public interface IViewportTool
 /// at the cursor, double-middle-click fits, right click (without dragging) opens a menu.
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification = "The renderer holds OpenGL objects, which can only be freed with the GL context current: OnOpenGlDeinit disposes it.")]
-public sealed class Viewport : OpenGlControlBase, ICustomHitTest
+public sealed class Viewport : GlControl, ICustomHitTest
 {
     private const int PickRadius = 7;
 
