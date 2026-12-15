@@ -28,20 +28,25 @@ public sealed class ParametersPanel : UserControl
     private ParameterValues _values = ParameterValues.Empty;
     private bool _updating;
 
+    // What is wrong now, besides the rows' own problems; the text under the table is made from these.
+    private string? _documentProblem;
+    private string? _newProblem;
+    private string? _notice;
+
     public ParametersPanel()
     {
         _newName = Box("name");
         _newName.MinWidth = 70;
         _newExpression = Box("= expression, Enter to add");
         _newSuggestions = new ReferenceSuggestions(_newExpression, () => Referable(_newName.Text?.Trim() ?? ""));
-        var check = _newSuggestions.AfterTyping(() => ShowProblem(NewProblem()));
+        var check = _newSuggestions.AfterTyping(() => SetNewProblem(NewProblem()));
         foreach (var box in new[] { _newName, _newExpression })
         {
             box.TextChanged += (_, _) =>
             {
                 check.Stop();
                 // Not for the app clearing the boxes.
-                if (box.IsFocused && box.Text?.Length > 0)
+                if (box.IsFocused)
                 {
                     check.Start();
                 }
@@ -124,7 +129,9 @@ public sealed class ParametersPanel : UserControl
                 }
                 row.Show(parameters[i], _values);
             }
-            ShowProblem(error);
+            _documentProblem = error;
+            _notice = null;
+            ShowProblems();
         }
         finally
         {
@@ -166,16 +173,26 @@ public sealed class ParametersPanel : UserControl
         return grid;
     }
 
-    private void ShowProblem(string? text)
+    /// <summary>Shows under the table everything that is wrong now.</summary>
+    private void ShowProblems()
     {
-        _problem.Text = text;
-        _problem.IsVisible = text is not null;
+        var problems = _rows.Select(r => r.Problem).Append(_newProblem).Append(_notice).Append(_documentProblem).OfType<string>().Distinct().ToList();
+        _problem.Text = string.Join("\n", problems);
+        _problem.IsVisible = problems.Count > 0;
     }
 
-    /// <summary>Says what is wrong under the table, where the user is typing, and in the status bar.</summary>
+    private void SetNewProblem(string? problem)
+    {
+        _newProblem = problem;
+        _notice = null;
+        ShowProblems();
+    }
+
+    /// <summary>Says why something can't be done, until the next change.</summary>
     private void Report(string problem)
     {
-        ShowProblem(problem);
+        _notice = problem;
+        ShowProblems();
         Message?.Invoke(problem);
     }
 
@@ -190,6 +207,7 @@ public sealed class ParametersPanel : UserControl
     {
         _newName.Text = "";
         _newExpression.Text = "";
+        SetNewProblem(null);
     }
 
     /// <summary>What is wrong with the row so far, leaving out what isn't typed yet.</summary>
@@ -220,7 +238,6 @@ public sealed class ParametersPanel : UserControl
         if (e.Key == Key.Escape && !e.Handled)
         {
             ClearNew();
-            ShowProblem(null);
             Left?.Invoke();
             e.Handled = true;
         }
@@ -232,16 +249,19 @@ public sealed class ParametersPanel : UserControl
         var expression = _newExpression.Text?.Trim() ?? "";
         if (NameProblem(name) is { } problem)
         {
-            Report(problem);
+            SetNewProblem(problem);
+            Message?.Invoke(problem);
             _newName.Focus();
             return;
         }
-        if (Change($"Add {name}", name, expression.Length == 0 ? "0 mm" : expression))
+        if (Change($"Add {name}", name, expression.Length == 0 ? "0 mm" : expression) is { } wrong)
         {
-            // Ready for the next one.
-            ClearNew();
-            _newName.Focus();
+            SetNewProblem(wrong);
+            return;
         }
+        // Ready for the next one.
+        ClearNew();
+        _newName.Focus();
     }
 
     // ---------------------------------------------------------------- edits
@@ -300,18 +320,19 @@ public sealed class ParametersPanel : UserControl
         }
     }
 
-    private bool Change(string undoName, string name, string expression)
+    /// <summary>Applies an expression; or, if it doesn't work, leaves the document alone and returns why.</summary>
+    private string? Change(string undoName, string name, string expression)
     {
         var session = _session!;
         // Validate first so a bad expression never reaches the document.
         if (ExpressionProblem(name, expression) is { } problem)
         {
-            Report(problem);
-            return false;
+            Message?.Invoke(problem);
+            return problem;
         }
         session.Edit(undoName, d => d.SetParameter(name, expression));
         Update(session);
-        return true;
+        return null;
     }
 
     // ---------------------------------------------------------------- rows
@@ -327,7 +348,6 @@ public sealed class ParametersPanel : UserControl
         private readonly Control _warning = Icons.Make("warning", 16, Ui.ErrorBrush);
         private string _expression = "";
         private string _result = "";
-        private string? _wrong;
         private Point? _pressedAt;
         private bool _dragging;
 
@@ -357,7 +377,7 @@ public sealed class ParametersPanel : UserControl
             _box.TextChanged += (_, _) =>
             {
                 _check.Stop();
-                if (_box.IsFocused && _box.Text != _expression)
+                if (_box.IsFocused)
                 {
                     _check.Start();
                 }
@@ -397,7 +417,6 @@ public sealed class ParametersPanel : UserControl
                 else if (e.Key == Key.Escape)
                 {
                     Revert();
-                    panel.ShowProblem(null);
                     panel.Left?.Invoke();
                     e.Handled = true;
                 }
@@ -415,12 +434,15 @@ public sealed class ParametersPanel : UserControl
 
         public Control View { get; }
 
+        /// <summary>Why the expression in the box doesn't work, if it doesn't.</summary>
+        public string? Problem { get; private set; }
+
         private int Index => _panel._list.Children.IndexOf(View);
 
         public void Show(Parameter parameter, ParameterValues values)
         {
             // Text being typed or still to be corrected stays; anything else follows the document (e.g. undo).
-            var edited = _wrong is not null || (_box.Text != _expression && _box.IsFocused);
+            var edited = Problem is not null || (_box.Text != _expression && _box.IsFocused);
             _expression = parameter.Expression.Text;
             if (!edited)
             {
@@ -428,7 +450,7 @@ public sealed class ParametersPanel : UserControl
             }
             var value = _panel.ValueText(Name);
             _result = value.Replace(" ", "", StringComparison.Ordinal) == _expression.Replace(" ", "", StringComparison.Ordinal) ? "" : value;
-            MarkWrong(_wrong);
+            MarkWrong(Problem);
             ToolTip.SetTip(_label, $"{Name}{(parameter.Comment is null ? "" : $": {parameter.Comment}")}\nDouble-click to rename, drag to reorder");
         }
 
@@ -452,20 +474,20 @@ public sealed class ParametersPanel : UserControl
         /// <summary>Shows a warning in place of the value while the box holds an expression that doesn't work.</summary>
         private void MarkWrong(string? problem)
         {
-            _wrong = problem;
+            Problem = problem;
             _value.Text = _result;
             _value.Opacity = problem is null ? 1 : 0;
             _warning.IsVisible = problem is not null;
             ToolTip.SetTip(_value.Parent as Control ?? _value, problem is null ? null : $"{problem}\nStill {_expression}. Esc in the box brings it back.");
+            _panel.ShowProblems();
         }
 
         /// <summary>Says whether what's typed so far works, without applying it.</summary>
         private void Check()
         {
             var text = _box.Text?.Trim() ?? "";
-            var problem = text.Length == 0 ? null : _panel.ExpressionProblem(Name, text);
-            MarkWrong(problem);
-            _panel.ShowProblem(problem);
+            _panel._notice = null;
+            MarkWrong(text.Length == 0 || text == _expression ? null : _panel.ExpressionProblem(Name, text));
         }
 
         /// <summary>Applies the typed expression; a bad one stays in the box, marked, to be corrected.</summary>
@@ -478,9 +500,9 @@ public sealed class ParametersPanel : UserControl
                 Revert();
                 return true;
             }
-            if (!_panel.Change($"Change {Name}", Name, text))
+            if (_panel.Change($"Change {Name}", Name, text) is { } problem)
             {
-                MarkWrong(_panel._problem.Text);
+                MarkWrong(problem);
                 return false;
             }
             // The panel has updated to the new expression by now.
