@@ -203,6 +203,40 @@ public sealed class SketchToolTests
     }
 
     [Fact]
+    public void Construction_can_be_toggled_in_a_sketch_that_cant_be_solved()
+    {
+        // A triangle with sides 10, 10 and s: from s = 20 on there is none.
+        var doc = new Document();
+        doc.SetParameter("s", "10 mm");
+        var sketch = doc.Root.Add(new SketchFeature());
+        sketch.Entities =
+        [
+            new SketchLine { Id = "e1", Start = (0, 0), End = (10, 0) },
+            new SketchLine { Id = "e2", Start = (10, 0), End = (5, 8.66) },
+            new SketchLine { Id = "e3", Start = (5, 8.66), End = (0, 0) },
+        ];
+        sketch.Constraints =
+        [
+            new CoincidentConstraint { Id = "c1", A = "e1.end", B = "e2.start" },
+            new CoincidentConstraint { Id = "c2", A = "e2.end", B = "e3.start" },
+            new CoincidentConstraint { Id = "c3", A = "e3.end", B = "e1.start" },
+            new DistanceDimension { Id = "c4", A = "e1.start", B = "e1.end", Value = "10 mm" },
+            new DistanceDimension { Id = "c5", A = "e2.start", B = "e2.end", Value = "10 mm" },
+            new DistanceDimension { Id = "c6", A = "e3.start", B = "e3.end", Value = "s" },
+        ];
+        var editor = new SketchEditor(doc, sketch.Id);
+        doc.SetParameter("s", "50 mm");
+        editor.Refresh();
+        Assert.False(editor.Solution.Succeeded);
+
+        Select(editor, "e1");
+        Assert.True(editor.ToggleConstruction(), editor.Message);
+        Assert.True(editor.Feature.Entities.Single(e => e.Id == "e1").Construction);
+        Assert.True(editor.ToggleConstruction());
+        Assert.False(editor.Feature.Entities.Single(e => e.Id == "e1").Construction);
+    }
+
+    [Fact]
     public void Extend_reaches_the_next_curve()
     {
         var (_, editor) = NewSketch();

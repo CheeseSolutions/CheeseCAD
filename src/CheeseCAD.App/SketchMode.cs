@@ -804,14 +804,16 @@ public sealed class SketchMode : IViewportTool, IDisposable
             Ribbon.SetActive(_projectButton, _projecting);
         }
         var solution = Editor.Solution;
+        var unsolved = solution.Status != Sketch.SolveStatus.Success;
         var state = solution.Conflicting.Count > 0 ? $"over-constrained: {SketchConstraint.Describe(Editor.Feature.Constraints, solution.Conflicting)} (red)"
+            : unsolved ? "can't be solved with the current values; showing the last shape that could"
             : solution.DegreesOfFreedom switch
             {
                 null => "no constraints",
                 0 => "fully constrained",
                 var n => $"{n} DOF",
             };
-        if (solution.Conflicting.Count == 0 && solution.Redundant.Count > 0)
+        if (!unsolved && solution.Conflicting.Count == 0 && solution.Redundant.Count > 0)
         {
             state += $" · redundant: {SketchConstraint.Describe(Editor.Feature.Constraints, solution.Redundant)} (orange; delete them)";
         }
@@ -828,7 +830,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
             _ => Viewport.DrawCursor,
         };
         SyncInputs();
-        _status.Foreground = AppTheme.Brush(solution.Conflicting.Count > 0 ? ThemeKeys.Danger : solution.Redundant.Count > 0 ? ThemeKeys.Warning : ThemeKeys.Text);
+        _status.Foreground = AppTheme.Brush(solution.Conflicting.Count > 0 || unsolved ? ThemeKeys.Danger : solution.Redundant.Count > 0 ? ThemeKeys.Warning : ThemeKeys.Text);
         _overlay.InvalidateVisual();
     }
 
