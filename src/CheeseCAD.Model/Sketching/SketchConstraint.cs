@@ -134,7 +134,10 @@ public sealed record MidpointConstraint : SketchConstraint
     public required string Line { get; init; }
 }
 
-/// <summary>Points <see cref="A"/> and <see cref="B"/> mirror each other about a line or a point.</summary>
+/// <summary>
+/// Points <see cref="A"/> and <see cref="B"/> mirror each other about a line or a point; or lines <see cref="A"/> and
+/// <see cref="B"/> mirror each other about a line, as infinite lines (their end points stay free to slide along them).
+/// </summary>
 public sealed record SymmetricConstraint : SketchConstraint
 {
     public required string A { get; init; }

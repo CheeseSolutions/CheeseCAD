@@ -97,6 +97,95 @@ public sealed class SketchEditorTests
         Assert.Equal(42, (bottom.End - bottom.Start).Length, 6);
     }
 
+    /// <summary>A ring (radii 7.5 and 9.5) with two level lines across it, both from the outer circle to the inner.</summary>
+    private static (Document Doc, SketchEditor Editor) Ring(double upper, double lower)
+    {
+        var doc = new Document();
+        var sketch = new SketchFeature();
+        sketch.Entities.Add(new SketchCircle { Id = "e1", Center = (0, 0), Radius = 7.5 });
+        sketch.Entities.Add(new SketchCircle { Id = "e2", Center = (0, 0), Radius = 9.5 });
+        sketch.Entities.Add(new SketchLine { Id = "e3", Start = (-9.3, upper), End = (-7.3, upper) });
+        sketch.Entities.Add(new SketchLine { Id = "e4", Start = (-9.3, lower), End = (-7.3, lower) });
+        sketch.Constraints.AddRange(
+        [
+            new CoincidentConstraint { Id = "c1", A = "e1.center", B = "origin" },
+            new CoincidentConstraint { Id = "c2", A = "e2.center", B = "origin" },
+            new RadiusDimension { Id = "c3", Curve = "e1", Value = "7.5" },
+            new RadiusDimension { Id = "c4", Curve = "e2", Value = "9.5" },
+            new HorizontalConstraint { Id = "c5", A = "e3" },
+            new HorizontalConstraint { Id = "c6", A = "e4" },
+            new PointOnConstraint { Id = "c7", Point = "e3.start", Curve = "e2" },
+            new PointOnConstraint { Id = "c8", Point = "e3.end", Curve = "e1" },
+            new PointOnConstraint { Id = "c9", Point = "e4.start", Curve = "e2" },
+            new PointOnConstraint { Id = "c10", Point = "e4.end", Curve = "e1" },
+        ]);
+        sketch.NextConstraintNumber = 11;
+        sketch.NextEntityNumber = 5;
+        var id = doc.Root.Add(sketch).Id;
+        return (doc, new SketchEditor(doc, id));
+    }
+
+    [Fact]
+    public void Two_lines_are_made_symmetric_about_a_third()
+    {
+        var (_, editor) = Ring(2, -2.6);
+        Select(editor, Curve("e4"), Curve("x-axis"), Curve("e3"));
+        Assert.True(editor.Apply(ConstraintCommand.Symmetric), editor.Message);
+
+        var symmetric = Assert.Single(editor.Feature.Constraints.OfType<SymmetricConstraint>());
+        Assert.Equal("x-axis", symmetric.About);
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Empty(editor.Solution.Redundant);    // both level about a level axis: only the offset is added
+        var (upper, lower) = ((LineCurve)editor.Solution.Curves["e3"], (LineCurve)editor.Solution.Curves["e4"]);
+        Assert.Equal(-upper.Start.Y, lower.Start.Y, 6);
+
+        // Parallel lines are dimensioned by the distance between them, not an angle.
+        editor.Cancel();
+        Select(editor, Curve("e3"), Curve("e4"));
+        var added = editor.AddDimension();
+        Assert.True(added is not null, $"{editor.Message} / {string.Join(",", editor.Selection)}");
+        var distance = Assert.IsType<DistanceDimension>(editor.Feature.Constraints.Single(c => c.Id == added));
+        Assert.True(editor.SetDimension(distance.Id, "3"));
+        upper = (LineCurve)editor.Solution.Curves["e3"];
+        Assert.Equal(1.5, Math.Abs(upper.Start.Y), 6);
+        Assert.Empty(editor.Solution.Redundant);
+    }
+
+    [Fact]
+    public void Slanted_lines_mirror_about_a_slanted_line()
+    {
+        var (_, editor) = NewSketch();
+        var sketch = editor.Feature;
+        Line(editor, 0, 0, 10, 10);            // e1: the axis
+        Line(editor, 2, 6, 3, 12);             // e2
+        Line(editor, 6, 2.5, 13, 3.5);         // e3: roughly e2's mirror image
+        Assert.Equal(3, sketch.Entities.Count);
+        Select(editor, Curve("e2"), Curve("e3"), Curve("e1"));
+        Assert.True(editor.Apply(ConstraintCommand.Symmetric), editor.Message);
+
+        var c = Assert.Single(editor.Feature.Constraints.OfType<SymmetricConstraint>());
+        Assert.Equal(("e1", false), (c.About, c.A == "e1" || c.B == "e1"));
+        Assert.True(editor.Solution.Succeeded);
+        Assert.Empty(editor.Solution.Redundant);
+        var axis = (LineCurve)editor.Solution.Curves["e1"];
+        var (a, b) = ((LineCurve)editor.Solution.Curves["e2"], (LineCurve)editor.Solution.Curves["e3"]);
+        foreach (var p in new[] { a.Start, a.End })
+        {
+            var image = SketchGeometry.Reflect(p, axis.Start, axis.End);
+            Assert.Equal(0, (SketchGeometry.ClosestOnLine(b.Start, b.End, image) - image).Length, 6);
+        }
+    }
+
+    private static void Line(SketchEditor editor, double x1, double y1, double x2, double y2)
+    {
+        editor.Tool = SketchTool.Line;
+        Click(editor, x1, y1);
+        Click(editor, x2, y2);
+        editor.Cancel();
+        editor.Tool = SketchTool.Select;
+        editor.Cancel();
+    }
+
     [Fact]
     public void Free_geometry_is_reported_until_constrained()
     {
