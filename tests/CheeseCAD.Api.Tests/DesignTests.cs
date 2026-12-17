@@ -85,6 +85,24 @@ public sealed class DesignTests
     }
 
     [Fact]
+    public void Distance_between_concentric_circles_sets_the_wall()
+    {
+        var d = new Design();
+        d.Extrude(d.Sketch(Plane.XY, s =>
+        {
+            var inner = s.Circle(0, 0, 10);
+            var outer = s.Circle(0, 0, 15);
+            s.Concentric(inner, outer);
+            s.Fix(inner);
+            s.Distance(inner, outer, 2);
+        }), 10);
+
+        // The extrusion fills both regions (the ring and the inner disc): a solid disc of the outer radius, 10 + 2.
+        Assert.Equal(Math.PI * 12 * 12 * 10, d.Build().Bodies.Single().Volume, 1e-6);
+        Assert.Throws<ArgumentException>(() => d.Sketch(Plane.XY, s => s.Distance(s.Line(0, 0, 1, 0), s.Circle(0, 0, 1), 1)));
+    }
+
+    [Fact]
     public void Revolve_around_sketch_line()
     {
         var d = new Design();

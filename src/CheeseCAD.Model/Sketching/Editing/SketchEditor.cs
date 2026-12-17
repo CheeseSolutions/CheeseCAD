@@ -217,7 +217,7 @@ public sealed partial class SketchEditor
         SketchTool.Extend => "Extend: click a line near the end to extend to the next curve.",
         SketchTool.Dimension when DimensionPreview is not null => "Dimension: click where the label goes (or click another item to change what's measured). Esc ends.",
         SketchTool.Dimension => _selection.Count == 0
-            ? "Dimension: click a line, circle or arc, or two points, a point and a line, or two lines. Esc ends."
+            ? "Dimension: click a line, circle or arc, or two points, a point and a line, two lines, or two circles/arcs. Esc ends."
             : "Dimension: click the next item. Esc ends.",
         SketchTool.Constrain when ActiveConstraint is { } c => _selection.Count == 0
             ? $"{Words(c)}: click {Expectation(c)}. Esc ends."
@@ -1345,13 +1345,14 @@ public sealed partial class SketchEditor
     /// <summary>
     /// Dimensions the selection with its current measurement: a line's length, a circle's
     /// diameter, an arc's radius, the distance between two points or a point and a line,
-    /// or the angle between two lines. Returns the new dimension's id (to edit its value).
+    /// the angle between two lines, or the gap between two concentric circles/arcs (otherwise the distance between their
+    /// centres). Returns the new dimension's id (to edit its value).
     /// </summary>
     public string? AddDimension()
     {
         if (DimensionFor() is not { } make)
         {
-            Message = "Dimension: select a line, circle or arc, two points, a point and a line, or two lines.";
+            Message = "Dimension: select a line, circle or arc, two points, a point and a line, two lines, or two circles/arcs.";
             Changed?.Invoke();
             return null;
         }
@@ -1404,6 +1405,13 @@ public sealed partial class SketchEditor
         {
             make = f => new DistanceDimension { Id = f.NewConstraintId(), A = points[0], B = curves[0], Value = Number((ClosestOnLine(line.Start, line.End, p) - p).Length) };
         }
+        else if (points.Count == 0 && curves.Count == 2 && Round(curves[0]) is var (center0, r0) && Round(curves[1]) is var (center1, r1))
+        {
+            // Concentric: the gap between them (a wall's thickness), otherwise the distance between the centres.
+            make = (center1 - center0).Length < 1e-6
+                ? f => new DistanceDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = Number(Math.Abs(r1 - r0)) }
+                : f => new DistanceDimension { Id = f.NewConstraintId(), A = $"{curves[0]}.center", B = $"{curves[1]}.center", Value = Number((center1 - center0).Length) };
+        }
         else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve l1 && CurveOf(curves[1]) is LineCurve l2)
         {
             var angle = Math.Abs(Math.IEEERemainder(Math.Atan2(l2.End.Y - l2.Start.Y, l2.End.X - l2.Start.X) - Math.Atan2(l1.End.Y - l1.Start.Y, l1.End.X - l1.Start.X), 2 * Math.PI));
@@ -1411,6 +1419,14 @@ public sealed partial class SketchEditor
         }
         return make;
     }
+
+    /// <summary>The centre and radius of a circle or arc, or null for anything else.</summary>
+    private (Vec2 Center, double Radius)? Round(string curve) => CurveOf(curve) switch
+    {
+        CircleCurve c => (c.Center, c.Radius),
+        ArcCurve a => (a.Center, a.Radius),
+        _ => null,
+    };
 
     /// <summary>The dimension the Dimension tool would place, its label following the cursor.</summary>
     public Annotation? DimensionPreview
@@ -1926,8 +1942,8 @@ public sealed partial class SketchEditor
                 return (a + b) * 0.5;
             case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
                 return (a + ClosestOnLine(line.Start, line.End, a)) * 0.5;
-            case DistanceDimension d when Gap(d) is var (a, b):
-                return (a + b) * 0.5;
+            case DistanceDimension d when Round(d.A) is var (center, _) && Round(d.B) is not null:
+                return center;
             case HorizontalDistanceDimension or VerticalDistanceDimension when Pair(dimension) is var (a, b):
                 return (a + b) * 0.5;
             case RadiusDimension r when CurveOf(r.Curve) is { } c && Center(c) is { } center:
@@ -1941,16 +1957,18 @@ public sealed partial class SketchEditor
         }
     }
 
-    /// <summary>Where a distance between concentric circles/arcs is shown: facing points on the two.</summary>
-    private (Vec2, Vec2)? Gap(DistanceDimension dimension)
+    /// <summary>
+    /// Where a distance between concentric circles/arcs is shown: the shared centre, the radii, and the direction from
+    /// the centre it is measured along (towards the label, which can go anywhere around them).
+    /// </summary>
+    private (Vec2 Center, double R1, double R2, Vec2 Direction)? Gap(DistanceDimension dimension, Vec2? label)
     {
-        static double? Radius(SketchCurve? c) => c is CircleCurve k ? k.Radius : (c as ArcCurve)?.Radius;
-        if (CurveOf(dimension.A) is not { } c1 || CurveOf(dimension.B) is not { } c2 || Radius(c1) is not { } r1 || Radius(c2) is not { } r2)
+        if (Round(dimension.A) is not var (center, r1) || Round(dimension.B) is not var (_, r2))
         {
             return null;
         }
-        var (center, direction) = (Center(c1)!.Value, LabelSpot(c1).Outward);
-        return (center + direction * r1, center + direction * r2);
+        var direction = label is { } l && l.Length > 1e-9 ? Normalized(l) : LabelSpot(CurveOf(dimension.A)!).Outward;
+        return (center, r1, r2, direction);
     }
 
     private (Vec2, Vec2)? Pair(SketchDimension dimension) => dimension switch
@@ -2040,10 +2058,24 @@ public sealed partial class SketchEditor
                     var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
                     return Linear(a, foot, along, Perpendicular(along) * offset);
                 }
-            case DistanceDimension d when Gap(d) is var (a, b):
+            case DistanceDimension d when Gap(d, label) is var (center, r1, r2, direction):
                 {
-                    var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
-                    return Linear(a, b, along, Perpendicular(along) * offset);
+                    // Measured radially, towards the label: the label is placed relative to the centre, so dragging it
+                    // moves the measurement around the circles as well as in and out.
+                    var (a, b) = (center + direction * r1, center + direction * r2);
+                    var anchor = center + (label ?? direction * (Math.Max(r1, r2) + offset));
+                    var along = Dot(anchor - center, direction);
+                    var extensions = new List<(Vec2, Vec2)>();
+                    var (inner, outer) = r1 < r2 ? (r1, r2) : (r2, r1);
+                    if (along > outer)
+                    {
+                        extensions.Add((center + direction * outer, anchor));
+                    }
+                    else if (along < inner)
+                    {
+                        extensions.Add((anchor, center + direction * inner));
+                    }
+                    return new Annotation(item, anchor, Label(ValueKind.Length), true, a, b) { Extensions = extensions };
                 }
             case HorizontalDistanceDimension when Pair(dimension) is var (a, b):
                 return Linear(a, b, new Vec2(1, 0), new Vec2(0, Math.Max(a.Y, b.Y) - (a.Y + b.Y) / 2 + offset));

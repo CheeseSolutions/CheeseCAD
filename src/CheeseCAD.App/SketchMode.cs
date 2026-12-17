@@ -765,7 +765,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
                     Constraint(ConstraintCommand.Symmetric, "symmetric", "two points and a line or centre point"),
                     Constraint(ConstraintCommand.Fix, "fix", "points or curves")),
                 Ribbon.Group("DIMENSION",
-                    Tool(SketchTool.Dimension, "dimension", "Dimension", "Dimension (D): click a line, circle or arc (or two items), then click where the label goes, and type the value. Drag labels to move them; double-click to edit")),
+                    Tool(SketchTool.Dimension, "dimension", "Dimension", "Dimension (D): click a line, circle or arc (or two items; two concentric circles give the gap between them), then click where the label goes, and type the value. Drag labels to move them; double-click to edit")),
                 Ribbon.Group("EDIT",
                     Act("construction", "Constr.", "Toggle construction on the selected curves (X)", () => Editor.ToggleConstruction()),
                     Act("delete", "Delete", "Delete the selection (Del)", () => Editor.DeleteSelection())),
