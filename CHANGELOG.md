@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.9.0] - 2026-12-17
+
+### Added
+- Sketch dimension between two circles or arcs: concentric ones get the gap between them (such as a wall's thickness), others the distance between their centres
+- Symmetric constraint between two lines about a third: they mirror each other as lines, with their end points free to slide
+
+### Fixed
+- Dimensioning two parallel lines gives the distance between them instead of a 0° angle
+
 ## [0.8.0] - 2026-12-15
 
 ### Changed
