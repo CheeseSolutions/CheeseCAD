@@ -1942,8 +1942,8 @@ public sealed partial class SketchEditor
                 return (a + b) * 0.5;
             case DistanceDimension d when TryPoint(d.A, out var a) && CurveOf(d.B) is LineCurve line:
                 return (a + ClosestOnLine(line.Start, line.End, a)) * 0.5;
-            case DistanceDimension d when Gap(d) is var (a, b):
-                return (a + b) * 0.5;
+            case DistanceDimension d when Round(d.A) is var (center, _) && Round(d.B) is not null:
+                return center;
             case HorizontalDistanceDimension or VerticalDistanceDimension when Pair(dimension) is var (a, b):
                 return (a + b) * 0.5;
             case RadiusDimension r when CurveOf(r.Curve) is { } c && Center(c) is { } center:
@@ -1957,16 +1957,18 @@ public sealed partial class SketchEditor
         }
     }
 
-    /// <summary>Where a distance between concentric circles/arcs is shown: facing points on the two.</summary>
-    private (Vec2, Vec2)? Gap(DistanceDimension dimension)
+    /// <summary>
+    /// Where a distance between concentric circles/arcs is shown: the shared centre, the radii, and the direction from
+    /// the centre it is measured along (towards the label, which can go anywhere around them).
+    /// </summary>
+    private (Vec2 Center, double R1, double R2, Vec2 Direction)? Gap(DistanceDimension dimension, Vec2? label)
     {
-        static double? Radius(SketchCurve? c) => c is CircleCurve k ? k.Radius : (c as ArcCurve)?.Radius;
-        if (CurveOf(dimension.A) is not { } c1 || CurveOf(dimension.B) is not { } c2 || Radius(c1) is not { } r1 || Radius(c2) is not { } r2)
+        if (Round(dimension.A) is not var (center, r1) || Round(dimension.B) is not var (_, r2))
         {
             return null;
         }
-        var (center, direction) = (Center(c1)!.Value, LabelSpot(c1).Outward);
-        return (center + direction * r1, center + direction * r2);
+        var direction = label is { } l && l.Length > 1e-9 ? Normalized(l) : LabelSpot(CurveOf(dimension.A)!).Outward;
+        return (center, r1, r2, direction);
     }
 
     private (Vec2, Vec2)? Pair(SketchDimension dimension) => dimension switch
@@ -2056,10 +2058,24 @@ public sealed partial class SketchEditor
                     var along = (foot - a).Length > 1e-12 ? Normalized(foot - a) : Perpendicular(Normalized(line.End - line.Start));
                     return Linear(a, foot, along, Perpendicular(along) * offset);
                 }
-            case DistanceDimension d when Gap(d) is var (a, b):
+            case DistanceDimension d when Gap(d, label) is var (center, r1, r2, direction):
                 {
-                    var along = (b - a).Length > 1e-12 ? Normalized(b - a) : new Vec2(1, 0);
-                    return Linear(a, b, along, Perpendicular(along) * offset);
+                    // Measured radially, towards the label: the label is placed relative to the centre, so dragging it
+                    // moves the measurement around the circles as well as in and out.
+                    var (a, b) = (center + direction * r1, center + direction * r2);
+                    var anchor = center + (label ?? direction * (Math.Max(r1, r2) + offset));
+                    var along = Dot(anchor - center, direction);
+                    var extensions = new List<(Vec2, Vec2)>();
+                    var (inner, outer) = r1 < r2 ? (r1, r2) : (r2, r1);
+                    if (along > outer)
+                    {
+                        extensions.Add((center + direction * outer, anchor));
+                    }
+                    else if (along < inner)
+                    {
+                        extensions.Add((anchor, center + direction * inner));
+                    }
+                    return new Annotation(item, anchor, Label(ValueKind.Length), true, a, b) { Extensions = extensions };
                 }
             case HorizontalDistanceDimension when Pair(dimension) is var (a, b):
                 return Linear(a, b, new Vec2(1, 0), new Vec2(0, Math.Max(a.Y, b.Y) - (a.Y + b.Y) / 2 + offset));

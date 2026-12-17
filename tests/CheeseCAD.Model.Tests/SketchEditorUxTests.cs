@@ -172,6 +172,16 @@ public sealed class SketchEditorUxTests
         Assert.True(editor.SetDimension(gap.Id, "3"));
         var radii = new[] { inner, outer }.Select(id => ((CircleCurve)editor.Solution.Curves[id]).Radius).ToList();
         Assert.Equal(3, radii[1] - radii[0], 6);
+
+        // The label goes anywhere around the circles, and the measurement follows it.
+        var shown = editor.Annotations(Pixel).Single(a => a.Item.Ref == gap.Id);
+        Assert.Equal(new Vec2(30, 30), shown.Anchor);
+        Assert.Equal(radii[0] / Math.Sqrt(2), shown.From!.Value.X, 6);
+        editor.MoveLabel(gap.Id, new Vec2(0, -25));
+        shown = editor.Annotations(Pixel).Single(a => a.Item.Ref == gap.Id);
+        Assert.Equal(new Vec2(0, -25), shown.Anchor);
+        Assert.Equal(-radii[0], shown.From!.Value.Y, 6);
+        Assert.Equal(-radii[1], shown.To!.Value.Y, 6);
     }
 
     [Fact]
