@@ -224,6 +224,13 @@ public sealed class Sketch
     public SketchConstraintRef Symmetric(SketchPointRef a, SketchPointRef b, SketchLineRef about) =>
         Constrain(new SymmetricConstraint { Id = NewId(), A = Ref(a), B = Ref(b), About = Ref(about) });
 
+    /// <summary>
+    /// Lines <paramref name="a"/> and <paramref name="b"/> mirror each other about a line, as infinite lines: their end
+    /// points stay free to slide along them.
+    /// </summary>
+    public SketchConstraintRef Symmetric(SketchLineRef a, SketchLineRef b, SketchLineRef about) =>
+        Constrain(new SymmetricConstraint { Id = NewId(), A = Ref(a), B = Ref(b), About = Ref(about) });
+
     /// <summary><paramref name="a"/> and <paramref name="b"/> mirror each other about a point.</summary>
     public SketchConstraintRef Symmetric(SketchPointRef a, SketchPointRef b, SketchPointRef about) =>
         Constrain(new SymmetricConstraint { Id = NewId(), A = Ref(a), B = Ref(b), About = Ref(about) });

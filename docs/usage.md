@@ -54,9 +54,9 @@ Double-click a sketch in the browser or timeline to edit it.
 | Next of several items under the cursor (when not drawing) | Tab, or hold the button still for a list |
 | Lasso instead of box | toolbar ▸ Lasso |
 | Move geometry (solver keeps constraints) | drag a point or curve |
-| Dimension: click a line, circle, arc, or two items, then click where the label goes, then type the value (plain numbers are mm). Two concentric circles or arcs get the gap between them (a wall's thickness), two others the distance between their centres | D (with a fitting selection: at once); double-click a dimension to edit it, drag its label to move it |
+| Dimension: click a line, circle, arc, or two items, then click where the label goes, then type the value (plain numbers are mm). Two concentric circles or arcs get the gap between them (a wall's thickness), two others the distance between their centres; two parallel lines the distance between them, two other lines the angle | D (with a fitting selection: at once); double-click a dimension to edit it, drag its label to move it |
 | Construction toggle, delete | X, Del |
-| Constraints | ribbon (coincident, H, V, parallel, ⊥, tangent, equal, concentric, midpoint, symmetric, fix): applied to a fitting selection, otherwise click the items one by one; Esc ends |
+| Constraints | ribbon (coincident, H, V, parallel, ⊥, tangent, equal, concentric, midpoint, symmetric, fix): applied to a fitting selection, otherwise click the items one by one; Esc ends. Symmetric takes two points and a line (or a centre point), or three lines: two mirror each other about the third, with their end points free to slide |
 | Finish sketch | toolbar, or Ctrl+Enter |
 
 Colours: blue geometry can still move, white is fully constrained, orange dashed

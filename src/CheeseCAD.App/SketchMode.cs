@@ -762,7 +762,7 @@ public sealed class SketchMode : IViewportTool, IDisposable
                     Constraint(ConstraintCommand.Equal, "equal", "lines, or circles/arcs"),
                     Constraint(ConstraintCommand.Concentric, "concentric", "two circles/arcs"),
                     Constraint(ConstraintCommand.Midpoint, "midpoint", "a point and a line"),
-                    Constraint(ConstraintCommand.Symmetric, "symmetric", "two points and a line or centre point"),
+                    Constraint(ConstraintCommand.Symmetric, "symmetric", "two points and a line or centre point, or two lines and the line between them"),
                     Constraint(ConstraintCommand.Fix, "fix", "points or curves")),
                 Ribbon.Group("DIMENSION",
                     Tool(SketchTool.Dimension, "dimension", "Dimension", "Dimension (D): click a line, circle or arc (or two items; two concentric circles give the gap between them), then click where the label goes, and type the value. Drag labels to move them; double-click to edit")),

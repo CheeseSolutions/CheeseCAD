@@ -144,6 +144,7 @@ public static class SketchSolver
                 }
             }
             FindMirroredArcs(constraints);
+            FindLevelSymmetricLines(constraints);
             CreateGeometry(moved, pin);
             if (!pin)
             {
@@ -391,6 +392,9 @@ public static class SketchSolver
                 case MidpointConstraint c:
                     s.Midpoint(P(c.Point), Line(c.Line), tag);
                     break;
+                case SymmetricConstraint c when !IsPoint(c.A) && !IsPoint(c.B):
+                    AddLineSymmetric(c, tag);
+                    break;
                 case SymmetricConstraint c when IsPoint(c.About):
                     s.Symmetric(P(c.A), P(c.B), P(c.About), tag);
                     break;
@@ -572,6 +576,59 @@ public static class SketchSolver
                 _ => _start.GetValueOrDefault(line) is LineCurve l ? l.End - l.Start : Vec2.Zero,
             };
             return d.Length < 1e-12 ? null : d * (1 / d.Length);
+        }
+
+        /// <summary>
+        /// Symmetric lines that are each horizontal (or each vertical) about a horizontal or vertical axis: their directions
+        /// are mirrored already, so only the offset half is needed (all of it would be redundant).
+        /// </summary>
+        private void FindLevelSymmetricLines(IReadOnlyList<SketchConstraint> constraints)
+        {
+            string? Direction(string line) => line switch
+            {
+                XAxis => "h",
+                YAxis => "v",
+                _ when constraints.OfType<HorizontalConstraint>().Any(h => h.A == line && h.B is null) => "h",
+                _ when constraints.OfType<VerticalConstraint>().Any(v => v.A == line && v.B is null) => "v",
+                _ => null,
+            };
+            foreach (var c in constraints.OfType<SymmetricConstraint>().Where(c => !IsPoint(c.A) && !IsPoint(c.B)))
+            {
+                if (Direction(c.A) is { } a && a == Direction(c.B) && Direction(c.About) is not null)
+                {
+                    _partlyImplied[c.Id] = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Two lines mirror each other about a third, as infinite lines: the images of one's end points lie on the other.
+        /// Their end points stay free to slide along them.
+        /// </summary>
+        private void AddLineSymmetric(SymmetricConstraint c, int tag)
+        {
+            if (IsPoint(c.About))
+            {
+                throw Error("two lines can only be symmetric about a line.");
+            }
+            var (a, b, about) = (Line(c.A), Line(c.B), Line(c.About));
+            var (ox, oy) = _system.Position(about.P1);
+            var (ex, ey) = _system.Position(about.P2);
+            var (dx, dy) = (ex - ox, ey - oy);
+            var length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 1e-12)
+            {
+                throw Error("the line to mirror about has no length.");
+            }
+            (dx, dy) = (dx / length, dy / length);
+            foreach (var end in _partlyImplied.ContainsKey(c.Id) ? new[] { a.P1 } : [a.P1, a.P2])
+            {
+                var (x, y) = _system.Position(end);
+                var along = (x - ox) * dx + (y - oy) * dy;
+                var image = _system.AddPoint(2 * (ox + dx * along) - x, 2 * (oy + dy * along) - y);
+                _system.Symmetric(end, image, about, tag);
+                _system.PointOnCurve(image, b, tag);
+            }
         }
 
         /// <summary>One half of a symmetry: equally far from the line (<paramref name="across"/>), or level with each other along it.</summary>

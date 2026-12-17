@@ -217,7 +217,7 @@ public sealed partial class SketchEditor
         SketchTool.Extend => "Extend: click a line near the end to extend to the next curve.",
         SketchTool.Dimension when DimensionPreview is not null => "Dimension: click where the label goes (or click another item to change what's measured). Esc ends.",
         SketchTool.Dimension => _selection.Count == 0
-            ? "Dimension: click a line, circle or arc, or two points, a point and a line, two lines, or two circles/arcs. Esc ends."
+            ? "Dimension: click a line, circle or arc, or two points, a point and a line, two lines (angle, or distance if parallel), or two circles/arcs. Esc ends."
             : "Dimension: click the next item. Esc ends.",
         SketchTool.Constrain when ActiveConstraint is { } c => _selection.Count == 0
             ? $"{Words(c)}: click {Expectation(c)}. Esc ends."
@@ -1316,6 +1316,9 @@ public sealed partial class SketchEditor
             case ConstraintCommand.Symmetric when points.Count == 2 && lines.Count == 1 && curves.Count == 1:
                 made.Add(f => new SymmetricConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1], About = lines[0] });
                 break;
+            case ConstraintCommand.Symmetric when points.Count == 0 && lines.Count == 3 && curves.Count == 3 && SymmetricLines(lines) is var (a, b, about):
+                made.Add(f => new SymmetricConstraint { Id = f.NewConstraintId(), A = a, B = b, About = about });
+                break;
             case ConstraintCommand.Symmetric when points.Count == 3 && curves.Count == 0:
                 made.Add(f => new SymmetricConstraint { Id = f.NewConstraintId(), A = points[0], B = points[1], About = points[2] });
                 break;
@@ -1338,14 +1341,14 @@ public sealed partial class SketchEditor
         ConstraintCommand.Equal => "two or more lines, or two or more circles/arcs",
         ConstraintCommand.Concentric => "two circles/arcs",
         ConstraintCommand.Midpoint => "a point and a line",
-        ConstraintCommand.Symmetric => "two points and a line (or a centre point)",
+        ConstraintCommand.Symmetric => "two points and a line (or a centre point), or three lines",
         _ => "points or curves",
     };
 
     /// <summary>
     /// Dimensions the selection with its current measurement: a line's length, a circle's
     /// diameter, an arc's radius, the distance between two points or a point and a line,
-    /// the angle between two lines, or the gap between two concentric circles/arcs (otherwise the distance between their
+    /// the angle between two lines (the distance between parallel ones), or the gap between two concentric circles/arcs (otherwise the distance between their
     /// centres). Returns the new dimension's id (to edit its value).
     /// </summary>
     public string? AddDimension()
@@ -1412,12 +1415,54 @@ public sealed partial class SketchEditor
                 ? f => new DistanceDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = Number(Math.Abs(r1 - r0)) }
                 : f => new DistanceDimension { Id = f.NewConstraintId(), A = $"{curves[0]}.center", B = $"{curves[1]}.center", Value = Number((center1 - center0).Length) };
         }
+        else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve k1 && CurveOf(curves[1]) is LineCurve k2 && Parallel(k1, k2))
+        {
+            // Parallel lines: the distance between them, from an end point of one (not of an axis) to the other.
+            var (from, to, target) = curves[0] is "x-axis" or "y-axis" ? (curves[1], curves[0], k1) : (curves[0], curves[1], k2);
+            var start = (from == curves[0] ? k1 : k2).Start;
+            make = f => new DistanceDimension { Id = f.NewConstraintId(), A = $"{from}.start", B = to, Value = Number((ClosestOnLine(target.Start, target.End, start) - start).Length) };
+        }
         else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve l1 && CurveOf(curves[1]) is LineCurve l2)
         {
             var angle = Math.Abs(Math.IEEERemainder(Math.Atan2(l2.End.Y - l2.Start.Y, l2.End.X - l2.Start.X) - Math.Atan2(l1.End.Y - l1.Start.Y, l1.End.X - l1.Start.X), 2 * Math.PI));
             make = f => new AngleDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = $"{Plain(angle * 180 / Math.PI)} deg" };
         }
         return make;
+    }
+
+    /// <summary>
+    /// Of three lines, the two to mirror and the one to mirror them about: the axis the other two mirror each other
+    /// best about now. Either can be the x or y axis, the mirrored ones can't.
+    /// </summary>
+    private (string A, string B, string About)? SymmetricLines(List<string> lines)
+    {
+        static Vec2 Mirror(Vec2 p, LineCurve axis) => Reflect(p, axis.Start, axis.End);
+        static double Off(Vec2 p, LineCurve line) => (ClosestOnLine(line.Start, line.End, p) - p).Length;
+
+        (string, string, string)? best = null;
+        var least = double.MaxValue;
+        for (var i = 0; i < 3; i++)
+        {
+            var (about, a, b) = (lines[i], lines[(i + 1) % 3], lines[(i + 2) % 3]);
+            if (a is "x-axis" or "y-axis" || b is "x-axis" or "y-axis"
+                || CurveOf(about) is not LineCurve axis || (axis.End - axis.Start).Length < 1e-12
+                || CurveOf(a) is not LineCurve la || CurveOf(b) is not LineCurve lb)
+            {
+                continue;
+            }
+            var off = Off(Mirror(la.Start, axis), lb) + Off(Mirror(la.End, axis), lb);
+            if (off < least)
+            {
+                (best, least) = ((a, b, about), off);
+            }
+        }
+        return best;
+    }
+
+    private static bool Parallel(LineCurve a, LineCurve b)
+    {
+        var (u, v) = (a.End - a.Start, b.End - b.Start);
+        return u.Length > 1e-12 && v.Length > 1e-12 && Math.Abs(u.X * v.Y - u.Y * v.X) / (u.Length * v.Length) < 1e-6;
     }
 
     /// <summary>The centre and radius of a circle or arc, or null for anything else.</summary>
