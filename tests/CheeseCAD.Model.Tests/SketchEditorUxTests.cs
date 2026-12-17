@@ -144,6 +144,59 @@ public sealed class SketchEditorUxTests
     }
 
     [Fact]
+    public void Dimension_tool_sizes_the_gap_between_concentric_circles()
+    {
+        var (_, editor) = NewSketch();
+        foreach (var r in new[] { 10.0, 12.0 })
+        {
+            editor.Tool = SketchTool.Circle;
+            Click(editor, 0.01, 0.01);
+            Click(editor, r, 0);
+        }
+        var (inner, outer) = (editor.Feature.Entities[0].Id, editor.Feature.Entities[1].Id);
+        string? edited = null;
+        editor.EditDimensionRequested += id => edited = id;
+
+        editor.Tool = SketchTool.Dimension;
+        Click(editor, 0, 10);                     // on the inner circle
+        Click(editor, 0, -12);                    // on the outer circle
+        editor.PointerMoved(new Vec2(30, 30), Pixel);
+        Assert.Equal("2 mm", Assert.IsType<Annotation>(editor.DimensionPreview).Text);
+        Click(editor, 30, 30);                    // empty space: place
+
+        var gap = Assert.Single(editor.Feature.Constraints.OfType<SketchDimension>());
+        var distance = Assert.IsType<DistanceDimension>(gap);
+        Assert.Equal((inner, outer), (distance.A, distance.B));
+        Assert.Equal(gap.Id, edited);
+
+        Assert.True(editor.SetDimension(gap.Id, "3"));
+        var radii = new[] { inner, outer }.Select(id => ((CircleCurve)editor.Solution.Curves[id]).Radius).ToList();
+        Assert.Equal(3, radii[1] - radii[0], 6);
+    }
+
+    [Fact]
+    public void Dimension_tool_measures_between_the_centres_of_circles_apart()
+    {
+        var (_, editor) = NewSketch();
+        foreach (var x in new[] { 0.0, 30.0 })
+        {
+            editor.Tool = SketchTool.Circle;
+            Click(editor, x + 0.01, 0.01);
+            Click(editor, x + 5, 0);
+        }
+        var (left, right) = (editor.Feature.Entities[0].Id, editor.Feature.Entities[1].Id);
+
+        editor.Tool = SketchTool.Dimension;
+        Click(editor, 0, 5);
+        Click(editor, 30, 5);
+        Assert.NotNull(editor.PlaceDimension(null));
+
+        var distance = Assert.IsType<DistanceDimension>(Assert.Single(editor.Feature.Constraints.OfType<SketchDimension>()));
+        Assert.Equal(($"{left}.center", $"{right}.center"), (distance.A, distance.B));
+        Assert.Equal(30, double.Parse(distance.Value.Text.Replace(" mm", ""), System.Globalization.CultureInfo.InvariantCulture), 1);
+    }
+
+    [Fact]
     public void Concentric_diameters_fan_out_and_labels_drag_without_rebuilding()
     {
         var (doc, editor) = NewSketch();

@@ -244,6 +244,15 @@ public sealed class Sketch
     public SketchConstraintRef Distance(SketchPointRef point, SketchLineRef line, Expr value) =>
         Constrain(new DistanceDimension { Id = NewId(), A = Ref(point), B = Ref(line), Value = value });
 
+    /// <summary>
+    /// Gap between two concentric circles/arcs: the difference of their radii, such as a wall's thickness. Which one
+    /// is larger is kept from the current geometry. Make them concentric separately (<see cref="Concentric"/>).
+    /// </summary>
+    public SketchConstraintRef Distance(SketchCurveRef a, SketchCurveRef b, Expr value) =>
+        a is SketchLineRef || b is SketchLineRef
+            ? throw new ArgumentException("A distance between curves needs two circles or arcs; for a line, use one of its points.")
+            : Constrain(new DistanceDimension { Id = NewId(), A = Ref(a), B = Ref(b), Value = value });
+
     /// <summary>Length of a line.</summary>
     public SketchConstraintRef Length(SketchLineRef line, Expr value) => Distance(line.Start, line.End, value);
 

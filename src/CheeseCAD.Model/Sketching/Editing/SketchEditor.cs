@@ -217,7 +217,7 @@ public sealed partial class SketchEditor
         SketchTool.Extend => "Extend: click a line near the end to extend to the next curve.",
         SketchTool.Dimension when DimensionPreview is not null => "Dimension: click where the label goes (or click another item to change what's measured). Esc ends.",
         SketchTool.Dimension => _selection.Count == 0
-            ? "Dimension: click a line, circle or arc, or two points, a point and a line, or two lines. Esc ends."
+            ? "Dimension: click a line, circle or arc, or two points, a point and a line, two lines, or two circles/arcs. Esc ends."
             : "Dimension: click the next item. Esc ends.",
         SketchTool.Constrain when ActiveConstraint is { } c => _selection.Count == 0
             ? $"{Words(c)}: click {Expectation(c)}. Esc ends."
@@ -1345,13 +1345,14 @@ public sealed partial class SketchEditor
     /// <summary>
     /// Dimensions the selection with its current measurement: a line's length, a circle's
     /// diameter, an arc's radius, the distance between two points or a point and a line,
-    /// or the angle between two lines. Returns the new dimension's id (to edit its value).
+    /// the angle between two lines, or the gap between two concentric circles/arcs (otherwise the distance between their
+    /// centres). Returns the new dimension's id (to edit its value).
     /// </summary>
     public string? AddDimension()
     {
         if (DimensionFor() is not { } make)
         {
-            Message = "Dimension: select a line, circle or arc, two points, a point and a line, or two lines.";
+            Message = "Dimension: select a line, circle or arc, two points, a point and a line, two lines, or two circles/arcs.";
             Changed?.Invoke();
             return null;
         }
@@ -1404,6 +1405,13 @@ public sealed partial class SketchEditor
         {
             make = f => new DistanceDimension { Id = f.NewConstraintId(), A = points[0], B = curves[0], Value = Number((ClosestOnLine(line.Start, line.End, p) - p).Length) };
         }
+        else if (points.Count == 0 && curves.Count == 2 && Round(curves[0]) is var (center0, r0) && Round(curves[1]) is var (center1, r1))
+        {
+            // Concentric: the gap between them (a wall's thickness), otherwise the distance between the centres.
+            make = (center1 - center0).Length < 1e-6
+                ? f => new DistanceDimension { Id = f.NewConstraintId(), A = curves[0], B = curves[1], Value = Number(Math.Abs(r1 - r0)) }
+                : f => new DistanceDimension { Id = f.NewConstraintId(), A = $"{curves[0]}.center", B = $"{curves[1]}.center", Value = Number((center1 - center0).Length) };
+        }
         else if (points.Count == 0 && curves.Count == 2 && CurveOf(curves[0]) is LineCurve l1 && CurveOf(curves[1]) is LineCurve l2)
         {
             var angle = Math.Abs(Math.IEEERemainder(Math.Atan2(l2.End.Y - l2.Start.Y, l2.End.X - l2.Start.X) - Math.Atan2(l1.End.Y - l1.Start.Y, l1.End.X - l1.Start.X), 2 * Math.PI));
@@ -1411,6 +1419,14 @@ public sealed partial class SketchEditor
         }
         return make;
     }
+
+    /// <summary>The centre and radius of a circle or arc, or null for anything else.</summary>
+    private (Vec2 Center, double Radius)? Round(string curve) => CurveOf(curve) switch
+    {
+        CircleCurve c => (c.Center, c.Radius),
+        ArcCurve a => (a.Center, a.Radius),
+        _ => null,
+    };
 
     /// <summary>The dimension the Dimension tool would place, its label following the cursor.</summary>
     public Annotation? DimensionPreview
