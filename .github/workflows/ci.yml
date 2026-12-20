@@ -25,9 +25,9 @@ jobs:
       # raise them as the suites grow.
       test-suites: |
         CheeseCAD.Api.Tests 22
-        CheeseCAD.App.Tests 6
+        CheeseCAD.App.Tests 24
         CheeseCAD.Kernel.Tests 24
-        CheeseCAD.Model.Tests 110
+        CheeseCAD.Model.Tests 180
         CheeseCAD.Sketch.Tests 11
       # Then the example scripts and the command line, end to end.
       test-command: |
