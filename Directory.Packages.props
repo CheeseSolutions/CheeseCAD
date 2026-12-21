@@ -8,6 +8,6 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
     <!-- Deviation: the baseline pins 3.2.2 for Avalonia.Headless.XUnit, which CheeseCAD's tests don't use. -->
-    <PackageVersion Update="xunit.v3" Version="4.0.3" />
+    <PackageVersion Update="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>
